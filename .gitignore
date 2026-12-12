@@ -41,6 +41,7 @@ backend/uploads/*
 !backend/uploads/.gitkeep
 backend/data/vector_store/
 backend/eval_reports/
+backend/scripts/printed_testset/
 backend/app/data/scanner_intake/
 
 # Node & Frontend
@@ -59,4 +60,9 @@ lint-results.json
 Thumbs.db
 pyrefly.toml
 
+# Confidential requirement/design documents: never version these.
 private_docs/
+# Output of scripts/backup.sh (contains PHI).
+backups/
+frontend/test-results/
+frontend/playwright-report/

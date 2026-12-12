@@ -1,38 +1,43 @@
 # API Reference
 
-The backend is a FastAPI application. Interactive documentation is generated from the code:
+The backend is a FastAPI application; interactive documentation is generated from the code:
 
 | URL | What |
 |---|---|
-| `/docs` | Swagger UI (try requests in the browser) |
+| `/docs` | Swagger UI |
 | `/redoc` | ReDoc |
 | `/openapi.json` | Machine-readable schema |
+| `/metrics` | Prometheus metrics. **Internal only:** not proxied by nginx. |
 
-In development these are at `http://localhost:8000/docs`. Behind nginx (Docker) they are proxied at `http://localhost:8080/docs`.
+In development these are at `http://localhost:8000/...`; behind nginx (Docker) at `http://localhost:8080/...` (except `/metrics`).
 
 ## Authentication
 
-* `POST /api/v1/auth/login` with `{"email", "password"}` sets two **HttpOnly** cookies, `access_token` (24 h) and `refresh_token` (7 days). Both are `SameSite=Lax`. They are `Secure` unless `COOKIE_SECURE=false`.
-* Browsers send the cookies automatically; the SPA uses `withCredentials`. Scripts may instead send `Authorization: Bearer <access token>`.
-* `POST /api/v1/auth/refresh` rotates the refresh token: each one is single-use. Presenting an already-used refresh token revokes **all** of that user's sessions (reuse detection).
-* Every request re-loads the user from the database, so role changes and deactivation (`is_active = false`) apply immediately. Disabled users cannot log in or refresh.
-* Tokens are never accepted in the query string.
+* `POST /api/v1/auth/login` sets three cookies:
+  * `access_token` (HttpOnly, **15 min**)
+  * `refresh_token` (HttpOnly, 7 days)
+  * `csrf_token` (readable by JavaScript)
+
+  All three are `SameSite=Lax`, and `Secure` unless `COOKIE_SECURE=false`.
+* **CSRF:** state-changing requests authenticated by the cookie must send `X-CSRF-Token` equal to the `csrf_token` cookie; otherwise the server answers 403. The SPA does this automatically. Requests that use `Authorization: Bearer <access token>` (scripts) are not subject to the check.
+* **Refresh:** `POST /api/v1/auth/refresh` rotates the refresh token (single use). Re-using an old one revokes all of the user's sessions.
+* **Live user checks:** every request re-loads the user. Role changes, access changes and deactivation apply immediately.
+* **Forced password change:** users with `must_change_password` (new accounts, admin resets) can only call `/api/v1/auth/*` until they change it. Anything else returns 403 `Password change required`.
 
 ## Authorization
 
-Two layers apply to every `/api/v1` route except auth and health:
+Every `/api/v1` route except auth and health passes two checks:
+1. **Role:** `RBAC_MATRIX` in `backend/app/core/rbac.py`. Routes with no mapping return 403.
+2. **Record:** `AuthorizationService` in `backend/app/core/authorization.py`, which decides which patients and documents the caller may touch. See [security.md](security.md).
 
-1. **Role check:** `RBAC_MATRIX` in `backend/app/core/rbac.py` maps route prefixes and methods to roles. Unmapped routes return 403.
-2. **Record check:** `AuthorizationService` in `backend/app/core/authorization.py` decides *which* patients and documents the caller may touch. See [security.md](security.md).
-
-The **Roles** column below is the role check. Endpoints that take a patient or document id also apply the record check.
+The **Roles** column below is the role check. Routes that take a patient or document id also apply the record check.
 
 ## Conventions
 
-* Errors are JSON, `{"detail": "..."}`. Validation errors (422) return a list of field errors.
-* Every response carries `X-Correlation-ID`. Send your own to correlate logs.
-* Rate limits (per client IP) answer **429** when exceeded.
-* List endpoints use either `skip`/`limit` with an `X-Total-Count` header, or `page`/`page_size` with `total` in the body (review queue, canonical records).
+* Errors are JSON `{"detail": "..."}`. Validation errors (422) list the offending fields.
+* Every response has an `X-Correlation-ID` header; send your own to correlate logs.
+* Exceeding a rate limit (per client IP) returns **429**.
+* Lists paginate either with `skip`/`limit` plus an `X-Total-Count` header, or with `page`/`page_size` plus `total` in the body.
 
 ## Endpoints
 
@@ -50,16 +55,30 @@ The **Roles** column below is the role check. Endpoints that take a patient or d
 
 | Method | Path | Roles | Notes |
 |---|---|---|---|
-| POST | `/api/v1/auth/login` | public | Rate limit 5/min. |
+| POST | `/api/v1/auth/change-password` | any signed-in user | Current password required; policy enforced (422). Ends all other sessions. |
+| POST | `/api/v1/auth/login` | public | Rate limit 5/min. Generic 401 for wrong password, disabled or locked account. 5 failures lock the account for 15 min. |
 | POST | `/api/v1/auth/logout` | public | Logout |
-| GET | `/api/v1/auth/me` | any signed-in user | Get Me |
+| GET | `/api/v1/auth/me` | any signed-in user | Includes `must_change_password`. |
 | POST | `/api/v1/auth/refresh` | public | Refresh |
+
+### User administration
+
+| Method | Path | Roles | Notes |
+|---|---|---|---|
+| GET | `/api/v1/admin/users` | hospital_admin | `search`, `role`, `skip`/`limit`; total in `X-Total-Count`. |
+| POST | `/api/v1/admin/users` | hospital_admin | Returns a one-time `temporary_password`; the user must change it at first login. |
+| GET | `/api/v1/admin/users/{user_id}` | hospital_admin | Get User |
+| PATCH | `/api/v1/admin/users/{user_id}` | hospital_admin | Role / `is_active` / `department_access`. Role change or disable ends the user's sessions. Admins cannot demote or disable themselves. |
+| POST | `/api/v1/admin/users/{user_id}/patients/{patient_id}` | hospital_admin | Grant Patient Access |
+| DELETE | `/api/v1/admin/users/{user_id}/patients/{patient_id}` | hospital_admin | Revoke Patient Access |
+| POST | `/api/v1/admin/users/{user_id}/reset-password` | hospital_admin | New temporary password; sessions revoked. |
+| POST | `/api/v1/admin/users/{user_id}/unlock` | hospital_admin | Unlock User |
 
 ### Documents & intake
 
 | Method | Path | Roles | Notes |
 |---|---|---|---|
-| GET | `/api/v1/documents` | doctor, hospital_admin, nurse | `skip`/`limit` (max 500); total in `X-Total-Count`. |
+| GET | `/api/v1/documents` | doctor, hospital_admin, nurse | `skip`/`limit` (max 500); total in `X-Total-Count`. Items include `rejection_reason`. |
 | DELETE | `/api/v1/documents` | doctor, hospital_admin, nurse | Handler further restricts to `hospital_admin`. Soft-deletes all documents. |
 | GET | `/api/v1/documents/config/watched-folder` | hospital_admin | Get Watched Folder Config |
 | PUT | `/api/v1/documents/config/watched-folder` | hospital_admin | Update Watched Folder Config |
@@ -73,6 +92,7 @@ The **Roles** column below is the role check. Endpoints that take a patient or d
 | GET | `/api/v1/documents/{document_id}/job-status` | doctor, hospital_admin, nurse | Get Document Job Status |
 | GET | `/api/v1/documents/{document_id}/layout` | doctor, hospital_admin, nurse | Get Layout Regions |
 | POST | `/api/v1/documents/{document_id}/link-patient` | doctor, hospital_admin, nurse | Link Patient |
+| POST | `/api/v1/documents/{document_id}/reprocess` | hospital_admin, nurse | Only from `failed` / `pending_review` (else 409). Withdraws the superseded run's pending review items. |
 | GET | `/api/v1/documents/{document_id}/status` | doctor, hospital_admin, nurse | Get Document Status |
 
 ### Review queue
@@ -81,6 +101,7 @@ The **Roles** column below is the role check. Endpoints that take a patient or d
 |---|---|---|---|
 | GET | `/api/v1/review/config/threshold` | doctor, hospital_admin, nurse | Get active confidence routing threshold |
 | PUT | `/api/v1/review/config/threshold` | hospital_admin | Update confidence routing threshold |
+| POST | `/api/v1/review/documents/{document_id}/approve-all` | nurse | Requires the claim. `min_confidence` 0.5–1.0. Never approves patient assignment; returns `approved` and `skipped` with reasons. |
 | POST | `/api/v1/review/documents/{document_id}/claim` | nurse | 409 if another reviewer holds a live claim (15 min TTL). |
 | DELETE | `/api/v1/review/documents/{document_id}/claim` | nurse | Release the current reviewer's claim on a document |
 | GET | `/api/v1/review/pending` | doctor, hospital_admin, nurse | Get paginated list of pending review fields |
@@ -157,14 +178,21 @@ The **Roles** column below is the role check. Endpoints that take a patient or d
 |---|---|---|---|
 | GET | `/api/v1/dashboards/department` | department_head, hospital_admin | Department Dashboard |
 | GET | `/api/v1/dashboards/hospital` | department_head, hospital_admin | Handler rejects `department_head` (hospital-wide view). |
-| GET | `/api/v1/dashboards/hospital/export` | department_head, hospital_admin | Department heads must pass their own `department`. |
+| GET | `/api/v1/dashboards/hospital/export` | department_head, hospital_admin | Export Hospital Dashboard |
 | GET | `/api/v1/dashboards/patient/{patient_id}` | doctor, hospital_admin | Get Patient Dashboard |
 
 ### Reports
 
 | Method | Path | Roles | Notes |
 |---|---|---|---|
-| POST | `/api/v1/reports/generate` | doctor, hospital_admin | Rate limit 5/min. |
+| POST | `/api/v1/reports/generate` | department_head, doctor, hospital_admin | Rate limit 5/min. Scoped per role: doctors by assigned patients, department heads by department. |
+| GET | `/api/v1/reports/runs` | department_head, doctor, hospital_admin | List Runs |
+| GET | `/api/v1/reports/runs/{run_id}/file` | department_head, doctor, hospital_admin | Download a generated report (owner or admin; 404 otherwise). Audited. |
+| GET | `/api/v1/reports/schedules` | department_head, doctor, hospital_admin | Own schedules (admins: all). Runs use the owner's current access scope. |
+| POST | `/api/v1/reports/schedules` | department_head, doctor, hospital_admin | 5-field cron (UTC), at most hourly; filters allowlisted; formats csv/xlsx/pdf. |
+| PATCH | `/api/v1/reports/schedules/{schedule_id}` | department_head, doctor, hospital_admin | Update Schedule |
+| DELETE | `/api/v1/reports/schedules/{schedule_id}` | department_head, doctor, hospital_admin | Delete Schedule |
+| POST | `/api/v1/reports/schedules/{schedule_id}/run` | department_head, doctor, hospital_admin | Run now without shifting the schedule. |
 
 ### Policy chatbot
 
@@ -196,4 +224,5 @@ The **Roles** column below is the role check. Endpoints that take a patient or d
 | Method | Path | Roles | Notes |
 |---|---|---|---|
 | GET | `/` | public | Service banner |
-| GET | `/ui`, `/ui/*` | public | Built SPA (when `frontend` was built into `backend/app/static`). Client routes fall back to `index.html`. |
+| GET | `/metrics` | internal network | Prometheus metrics (not proxied by nginx) |
+| GET | `/ui`, `/ui/*` | public | Built SPA when served by FastAPI; client routes fall back to `index.html`. |

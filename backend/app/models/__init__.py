@@ -13,6 +13,7 @@ from app.models.refresh_token import RefreshToken
 from app.models.rag_conversation import RAGConversation
 from app.models.rag_message import RAGMessage
 from app.models.scheduled_report import ScheduledReport
+from app.models.report_run import ReportRun
 from app.models.clinical_entities import Allergy
 from app.models.audit_log import AuditLogEntry
 from app.models.correction_log import CorrectionLog
@@ -44,6 +45,7 @@ __all__ = [
     "RAGConversation",
     "RAGMessage",
     "ScheduledReport",
+    "ReportRun",
     "Allergy",
     "AuditLogEntry",
     "CorrectionLog",

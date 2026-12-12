@@ -38,6 +38,69 @@ def _stringify_value(value: Any) -> Optional[str]:
     return str(value) if value else None
 
 
+_EXTRACTOR_NAMES = {
+    "RuleBasedFieldExtractor": "rule_based",
+    "OllamaFieldExtractor": "ollama",
+    "GeminiFieldExtractor": "gemini",
+}
+
+
+def extractor_name(extractor: Any) -> str:
+    """Stable provider label for the extractor that actually ran (not the configured one)."""
+    return _EXTRACTOR_NAMES.get(type(extractor).__name__, type(extractor).__name__)
+
+
+def field_mapping_of(fields: ClinicalFieldsSchema) -> Dict[str, Any]:
+    """Top-level field name → JSON-serialisable value (None when absent)."""
+    return {
+        "patient_identifier": fields.patient_identifier.model_dump() if fields.patient_identifier else None,
+        "document_date": fields.document_date,
+        "ordering_physician": fields.ordering_physician.model_dump() if fields.ordering_physician else None,
+        "vitals": fields.vitals.model_dump() if fields.vitals else None,
+        "diagnosis": [d.model_dump() for d in fields.diagnosis] if fields.diagnosis else None,
+        "medications": [m.model_dump() for m in fields.medications] if fields.medications else None,
+        "lab_results": [l.model_dump() for l in fields.lab_results] if fields.lab_results else None,
+        "symptoms": fields.symptoms if fields.symptoms else None,
+        "procedures": fields.procedures if fields.procedures else None,
+        "allergies": [a.model_dump() for a in fields.allergies] if fields.allergies else None,
+    }
+
+
+def score_fields(
+    fields: ClinicalFieldsSchema,
+    raw_field_confidences: Dict[str, Any],
+    document_type: Optional[str] = None,
+    document_id: Optional[str] = None,
+) -> Dict[str, Tuple[Any, float]]:
+    """Composite confidence per top-level field, exactly as used for routing.
+
+    Shared by the pipeline and the evaluation scripts so evaluations measure the
+    scores production actually routes on.
+    """
+    field_mapping = field_mapping_of(fields)
+    field_map_for_signal_d = {k: _stringify_value(v) for k, v in field_mapping.items()}
+    engine = ConfidenceEngine()
+    scored: Dict[str, Tuple[Any, float]] = {}
+    for field_name, value in field_mapping.items():
+        field_conf = raw_field_confidences.get(field_name)
+        if isinstance(field_conf, list):
+            ocr_confidences = field_conf
+        elif isinstance(field_conf, (int, float)):
+            ocr_confidences = [float(field_conf)]
+        else:
+            ocr_confidences = []
+        scored[field_name] = (value, engine.score_field(
+            field_name=field_name,
+            raw_value=_stringify_value(value),
+            ocr_word_confidences=ocr_confidences,
+            layout_region="body",  # default; layout detection may refine this
+            document_type=document_type or "unknown",
+            field_map=field_map_for_signal_d,
+            document_id=document_id,
+        ))
+    return scored
+
+
 def extract_and_persist_fields(
     db: Session,
     document: Document,
@@ -57,6 +120,7 @@ def extract_and_persist_fields(
     if pre_extracted_fields is not None:
         fields = pre_extracted_fields
         raw_field_confidences = field_confidences or {}
+        used_extractor = "handwriting_gemini"
     else:
         import os
         from app.config import settings
@@ -74,6 +138,7 @@ def extract_and_persist_fields(
         result = extractor.extract(ocr_text or "", document_type=document.document_type)
         fields = result.fields
         raw_field_confidences = result.field_confidences
+        used_extractor = extractor_name(extractor)
 
     doc_id = document.document_id
     # Instead of deleting fields, we create a new ExtractionRun
@@ -85,7 +150,7 @@ def extract_and_persist_fields(
     new_run = ExtractionRun(
         run_id=str(uuid.uuid4()),
         document_id=doc_id,
-        extractor_name=os.getenv("AI_PROVIDER", "gemini_multimodal") if not pre_extracted_fields else "pre_extracted",
+        extractor_name=used_extractor,
         extractor_version="1.0", # hardcoded for now, could be dynamic based on models
         status="completed",
         supersedes_run_id=previous_run_id,
@@ -97,54 +162,11 @@ def extract_and_persist_fields(
     document.current_extraction_run_id = new_run.run_id
     document.document_version += 1
 
-    # Build the full field_map first (needed for Signal D cross-field consistency)
-    field_mapping: Dict[str, Any] = {
-        "patient_identifier": fields.patient_identifier.model_dump() if fields.patient_identifier else None,
-        "document_date": fields.document_date,
-        "ordering_physician": fields.ordering_physician.model_dump() if fields.ordering_physician else None,
-        "vitals": fields.vitals.model_dump() if fields.vitals else None,
-        "diagnosis": [d.model_dump() for d in fields.diagnosis] if fields.diagnosis else None,
-        "medications": [m.model_dump() for m in fields.medications] if fields.medications else None,
-        "lab_results": [l.model_dump() for l in fields.lab_results] if fields.lab_results else None,
-        "symptoms": fields.symptoms if fields.symptoms else None,
-        "procedures": fields.procedures if fields.procedures else None,
-        "allergies": [a.model_dump() for a in fields.allergies] if fields.allergies else None,
-    }
-
-    # Build string-valued field_map for cross-field consistency check
-    field_map_for_signal_d: Dict[str, Optional[str]] = {
-        k: _stringify_value(v) for k, v in field_mapping.items()
-    }
-
-    engine = ConfidenceEngine()
     records: List[ExtractedField] = []
-
-    for field_name, value in field_mapping.items():
-        field_conf = raw_field_confidences.get(field_name)
-        if isinstance(field_conf, list):
-            ocr_confidences = field_conf
-        elif isinstance(field_conf, (int, float)):
-            ocr_confidences = [float(field_conf)]
-        else:
-            ocr_confidences = []
-
-        # Safe access to document attributes
-        doc_type = "unknown"
-        try:
-            doc_type = document.document_type or "unknown"
-        except Exception:
-            pass
-
-        score = engine.score_field(
-            field_name=field_name,
-            raw_value=_stringify_value(value),
-            ocr_word_confidences=ocr_confidences,
-            layout_region="body",  # default; layout detection may refine this
-            document_type=doc_type,
-            field_map=field_map_for_signal_d,
-            document_id=doc_id,
-        )
-        record = ExtractedField(
+    for field_name, (value, score) in score_fields(
+        fields, raw_field_confidences, document_type=document.document_type, document_id=doc_id
+    ).items():
+        records.append(ExtractedField(
             field_id=str(uuid.uuid4()),
             document_id=doc_id,
             extraction_run_id=new_run.run_id,
@@ -152,8 +174,7 @@ def extract_and_persist_fields(
             raw_value=value,
             confidence_score=score,
             verification_status="extracted",
-        )
-        records.append(record)
+        ))
 
     db.add_all(records)
     

@@ -1,7 +1,8 @@
 import enum
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import UUID, String, DateTime, Enum as SAEnum, JSON
+from typing import Optional
+from sqlalchemy import UUID, Boolean, Integer, String, DateTime, Enum as SAEnum, JSON, false
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
@@ -23,4 +24,9 @@ class User(Base):
     patient_access: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     department_access: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
+    # Set for admin-created users and admin resets: only /auth/* works until changed.
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default=false())
+    failed_login_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False, server_default="0")
+    locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    password_changed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))

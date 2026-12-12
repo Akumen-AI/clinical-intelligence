@@ -16,17 +16,21 @@ import {
   ListFilter,
   Code,
   Filter,
-  Loader2
+  Loader2,
+  RotateCw
 } from 'lucide-react';
 import FileUploader from '../components/FileUploader';
 import ExtractedFieldsModal from '../components/ExtractedFieldsModal';
 import ConfirmDialog from '../components/ConfirmDialog';
-import { fetchDocuments, fetchDocumentStatus, deleteDocument, deleteAllDocuments, fetchUploadLogs, getWatchedFolderConfig, updateWatchedFolderConfig, fetchHealth, API_BASE_URL } from '../api';
+import { fetchDocuments, fetchDocumentStatus, deleteDocument, deleteAllDocuments, reprocessDocument, fetchUploadLogs, getWatchedFolderConfig, updateWatchedFolderConfig, fetchHealth, API_BASE_URL } from '../api';
 import { isTerminalStatus, nextPollDelay, POLL, statusLabel } from '../utils/documentStatus';
 import useLatest from '../utils/useLatest';
 
 // Upload logs are an audit record: only these roles may read them (matches the API).
 const UPLOAD_LOG_ROLES = new Set(['hospital_admin', 'compliance']);
+// Matches RBAC_MATRIX "/api/v1/documents/{id}/reprocess" on the server.
+const REPROCESS_ROLES = new Set(['nurse', 'hospital_admin']);
+const RETRYABLE = new Set(['failed', 'pending_review']);
 
 export default function UploadPage() {
   const navigate = useNavigate();
@@ -45,6 +49,22 @@ export default function UploadPage() {
 
   const { user } = useAuth();
   const canSeeUploadLogs = UPLOAD_LOG_ROLES.has((user?.role || '').toLowerCase());
+  const canReprocess = REPROCESS_ROLES.has((user?.role || '').toLowerCase());
+
+  const handleReprocess = async (e, documentId) => {
+    e.stopPropagation();
+    try {
+      const result = await reprocessDocument(documentId);
+      // Back to QUEUED: the poller picks it up again.
+      setDocuments((current) => current.map((d) => (
+        d.document_id === documentId ? { ...d, status: result.status, rejection_reason: null } : d
+      )));
+    } catch (err) {
+      console.error('Reprocess failed:', err);
+      setToastMsg({ msg: err.response?.data?.detail || 'Could not reprocess the document', type: 'error' });
+      setTimeout(() => setToastMsg(null), 3000);
+    }
+  };
   const [watchFolderPath, setWatchFolderPath] = useState('');
   const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [toastMsg, setToastMsg] = useState(null);
@@ -553,10 +573,18 @@ export default function UploadPage() {
                         {formatDate(doc.uploaded_at)}
                       </td>
                       <td className="px-6 py-4">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border ${getStatusBadgeClass(doc.status)}`}>
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase border ${getStatusBadgeClass(doc.status)}`}
+                          title={doc.rejection_reason || undefined}
+                        >
                           <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></span>
                           {statusLabel(doc.status)}
                         </span>
+                        {doc.rejection_reason && (
+                          <p className="mt-1 text-[11px] text-on-surface-variant max-w-[18rem] truncate" title={doc.rejection_reason}>
+                            {doc.rejection_reason}
+                          </p>
+                        )}
                       </td>
                       <td className="px-6 py-4 text-on-surface-variant">
                         {doc.document_type || '-'}
@@ -593,6 +621,16 @@ export default function UploadPage() {
                           >
                             <Code size={18} />
                           </button>
+                          {canReprocess && RETRYABLE.has((doc.status || '').toLowerCase()) && (
+                            <button
+                              className="p-1.5 rounded-md text-on-surface-variant hover:text-primary hover:bg-primary/10 transition-colors"
+                              title="Retry processing"
+                              aria-label={`Retry processing ${doc.filename}`}
+                              onClick={(e) => handleReprocess(e, doc.document_id)}
+                            >
+                              <RotateCw size={18} />
+                            </button>
+                          )}
                           <button
                             className="p-1.5 rounded-md text-on-surface-variant hover:text-error hover:bg-error-container/10 transition-colors"
                             title="Delete document"

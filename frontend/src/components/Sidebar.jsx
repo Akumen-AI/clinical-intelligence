@@ -9,7 +9,9 @@ import {
   MessageSquare,
   
   LogOut,
-  BarChart2
+  BarChart2,
+  UserCog,
+  KeyRound
 } from 'lucide-react';
 
 const hasAccess = (role, routeKey) => {
@@ -70,6 +72,13 @@ export default function Sidebar() {
           </NavLink>
         )}
 
+        {hasAccess(user.role, 'admin') && (
+          <NavLink to="/admin/users" className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}>
+            <UserCog size={18} />
+            <span>Users &amp; Access</span>
+          </NavLink>
+        )}
+
         <div className="sidebar-divider"></div>
         <div className="sidebar-section-title">Tools</div>
 
@@ -94,6 +103,9 @@ export default function Sidebar() {
             <span className="user-email">{user.email}</span>
             <span className="user-role">{user.role}</span>
           </div>
+          <NavLink to="/change-password" className="logout-btn" title="Change password">
+            <KeyRound size={16} />
+          </NavLink>
           <button onClick={logout} className="logout-btn" title="Logout">
             <LogOut size={16} />
           </button>

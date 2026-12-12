@@ -1,120 +1,121 @@
+"""Clinical terminology normalization (FR-15).
+
+Terms are looked up in versioned vocabulary tables under ``backend/data/terminology/``
+(one CSV per domain). These are a small demo subset matching the synthetic dataset;
+see docs/vocabulary-normalization.md for scope and licensing (SNOMED CT is not used).
+
+Matching, in order:
+  1. exact term (or synonym) match        → mapping_status "exact" / "mapped", confidence 1.0
+  2. conservative fuzzy match (typos/OCR) → "fuzzy", confidence = similarity (>= FUZZY_MIN)
+  3. otherwise                            → "unmapped" (or "rejected" if only an LLM code exists)
+Ambiguous table entries never produce a code.
+"""
+import csv
 import logging
-from typing import Dict, Any, Optional
+import os
+from functools import lru_cache
+from typing import Any, Dict, Optional
+
+import jellyfish
 
 logger = logging.getLogger("app.services.terminology_service")
 
-# Curated Synthetic Terminology Dictionary for Demo
-# Keys are lowercase raw terms or synonyms.
-# Values are dictionaries with the canonical 'mapped_code' and 'canonical_name'
-SYNTHETIC_DICTIONARY = {
-    "medications": {
-        "metformin": {"mapped_code": "860975", "canonical_name": "Metformin", "version": "RxNorm 2024-05"},
-        "metformin 500mg": {"mapped_code": "860975", "canonical_name": "Metformin 500mg", "version": "RxNorm 2024-05"},
-        "glimepiride": {"mapped_code": "310340", "canonical_name": "Glimepiride", "version": "RxNorm 2024-05"},
-        "glimepiride 2mg": {"mapped_code": "310340", "canonical_name": "Glimepiride 2mg", "version": "RxNorm 2024-05"},
-        "lisinopril": {"mapped_code": "314076", "canonical_name": "Lisinopril", "version": "RxNorm 2024-05"},
-        "lisinopril 10mg": {"mapped_code": "314076", "canonical_name": "Lisinopril 10mg", "version": "RxNorm 2024-05"},
-        "amlodipine": {"mapped_code": "197361", "canonical_name": "Amlodipine", "version": "RxNorm 2024-05"},
-        "amlodipine 5mg": {"mapped_code": "197361", "canonical_name": "Amlodipine 5mg", "version": "RxNorm 2024-05"},
-        "albuterol": {"mapped_code": "745679", "canonical_name": "Albuterol", "version": "RxNorm 2024-05"},
-        "albuterol inhaler": {"mapped_code": "745679", "canonical_name": "Albuterol inhaler", "version": "RxNorm 2024-05"},
-        "fluticasone": {"mapped_code": "352362", "canonical_name": "Fluticasone", "version": "RxNorm 2024-05"},
-        "fluticasone inhaler": {"mapped_code": "352362", "canonical_name": "Fluticasone inhaler", "version": "RxNorm 2024-05"},
-        "oxycodone": {"mapped_code": "161", "canonical_name": "Oxycodone", "version": "RxNorm 2024-05"},
-        "oxycodone 5mg": {"mapped_code": "161", "canonical_name": "Oxycodone 5mg", "version": "RxNorm 2024-05"},
-        "naproxen": {"mapped_code": "748797", "canonical_name": "Naproxen", "version": "RxNorm 2024-05"},
-        "naproxen 250mg": {"mapped_code": "748797", "canonical_name": "Naproxen 250mg", "version": "RxNorm 2024-05"},
-        "furosemide": {"mapped_code": "315966", "canonical_name": "Furosemide", "version": "RxNorm 2024-05"},
-        "furosemide 40mg": {"mapped_code": "315966", "canonical_name": "Furosemide 40mg", "version": "RxNorm 2024-05"},
-        "lantus": {"mapped_code": "274783", "canonical_name": "Lantus", "version": "RxNorm 2024-05"},
-        "tylenol": {"mapped_code": "161", "canonical_name": "Acetaminophen", "version": "RxNorm 2024-05"}, # Synonym test
-    },
-    "diagnoses": {
-        "type 2 diabetes mellitus": {"mapped_code": "E11.9", "canonical_name": "Type 2 diabetes mellitus", "version": "ICD-10-CM 2024"},
-        "type 2 diabetes": {"mapped_code": "E11.9", "canonical_name": "Type 2 diabetes mellitus", "version": "ICD-10-CM 2024"},
-        "essential hypertension": {"mapped_code": "I10", "canonical_name": "Essential (primary) hypertension", "version": "ICD-10-CM 2024"},
-        "asthma": {"mapped_code": "J45.909", "canonical_name": "Unspecified asthma, uncomplicated", "version": "ICD-10-CM 2024"},
-        "chf": {"mapped_code": "I50.9", "canonical_name": "Heart failure, unspecified", "version": "ICD-10-CM 2024"},
-        "ckd stage 3": {"mapped_code": "N18.3", "canonical_name": "Chronic kidney disease, stage 3 (moderate)", "version": "ICD-10-CM 2024"},
-        "vitamin d deficiency": {"mapped_code": "E55.9", "canonical_name": "Vitamin D deficiency, unspecified", "version": "ICD-10-CM 2024"},
-        "low back pain": {"mapped_code": "M54.5", "canonical_name": "Low back pain", "version": "ICD-10-CM 2024"},
-        "pregnancy, unspecified": {"mapped_code": "Z33.1", "canonical_name": "Pregnant state, incidental", "version": "ICD-10-CM 2024"},
-        "gerd": {"mapped_code": "K21.9", "canonical_name": "Gastro-esophageal reflux disease without esophagitis", "version": "ICD-10-CM 2024"},
-        "peptic ulcer": {"mapped_code": "K27.9", "canonical_name": "Peptic ulcer, site unspecified, unspecified as acute or chronic, without hemorrhage or perforation", "version": "ICD-10-CM 2024"},
-        "hypothyroidism": {"mapped_code": "E03.9", "canonical_name": "Hypothyroidism, unspecified", "version": "ICD-10-CM 2024"},
-        "hypertension": {"mapped_code": "I10", "canonical_name": "Essential (primary) hypertension", "version": "ICD-10-CM 2024"},
-        "pneumonia": {"mapped_code": "J18.9", "canonical_name": "Pneumonia, unspecified organism", "version": "ICD-10-CM 2024"},
-        "covid-19": {"mapped_code": "U07.1", "canonical_name": "COVID-19", "version": "ICD-10-CM 2024"},
-        "migraine": {"mapped_code": "G43.9", "canonical_name": "Migraine, unspecified", "version": "ICD-10-CM 2024"},
-        "bone fracture": {"mapped_code": "S82.8", "canonical_name": "Fracture of other parts of lower leg", "version": "ICD-10-CM 2024"},
-        "diabet": {"ambiguous": True}, # Test for ambiguous mappings
-    },
-    "lab_results": {
-        "hba1c": {"mapped_code": "4548-4", "canonical_name": "Hemoglobin A1c/Hemoglobin.total in Blood", "version": "LOINC 2.77"},
-        "creatinine": {"mapped_code": "2160-0", "canonical_name": "Creatinine [Mass/volume] in Serum or Plasma", "version": "LOINC 2.77"},
-        "peak flow": {"mapped_code": "19935-6", "canonical_name": "Maximum expiratory gas flow Respiratory system airway by Peak flow meter", "version": "LOINC 2.77"},
-        "egfr": {"mapped_code": "62238-1", "canonical_name": "Glomerular filtration rate/1.73 sq M.predicted", "version": "LOINC 2.77"},
-        "heart rate": {"mapped_code": "8867-4", "canonical_name": "Heart rate", "version": "LOINC 2.77"},
-    },
-    "procedures": {
-        "total knee arthroplasty, right": {"mapped_code": "0SRD0JZ", "canonical_name": "Replacement of Right Knee Joint with Synthetic Substitute", "version": "ICD-10-PCS 2024"},
-    }
+TERMINOLOGY_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data", "terminology")
+DOMAIN_FILES = {
+    "medications": "medications_rxnorm.csv",
+    "diagnoses": "diagnoses_icd10cm.csv",
+    "lab_results": "lab_results_loinc.csv",
+    "procedures": "procedures_icd10pcs.csv",
 }
+FUZZY_MIN = 0.93         # Jaro-Winkler similarity required for a fuzzy match
+FUZZY_MIN_LENGTH = 5     # short terms (e.g. "chf") are too easy to confuse
+PROVENANCE = "synthetic_demo_curation"  # stored on entity rows; the tables are a demo subset
+
+
+@lru_cache(maxsize=None)
+def load_domain(entity_type: str) -> Dict[str, Dict[str, Any]]:
+    """term (lowercase) → {mapped_code, canonical_name, version} or {ambiguous: True}."""
+    filename = DOMAIN_FILES.get(entity_type)
+    if not filename:
+        return {}
+    table: Dict[str, Dict[str, Any]] = {}
+    with open(os.path.join(TERMINOLOGY_DIR, filename), newline="", encoding="utf-8") as f:
+        rows = (line for line in f if not line.startswith("#"))
+        for row in csv.DictReader(rows):
+            term = row["term"].strip().lower()
+            if (row.get("ambiguous") or "").strip().lower() == "true":
+                table[term] = {"ambiguous": True}
+            else:
+                table[term] = {"mapped_code": row["code"].strip(), "canonical_name": row["canonical_name"].strip(),
+                               "version": (row.get("version") or "").strip() or None}
+    return table
+
+
+# Backwards-compatible view used by older callers/tests.
+class _DictionaryView(dict):
+    def __missing__(self, key):
+        value = load_domain(key)
+        self[key] = value
+        return value
+
+    def get(self, key, default=None):
+        return self[key] if key in DOMAIN_FILES else default
+
+
+SYNTHETIC_DICTIONARY = _DictionaryView()
+
+
+def _result(entry: Dict[str, Any], status: str, confidence: float) -> Dict[str, Any]:
+    return {
+        "mapped_code": entry["mapped_code"],
+        "mapping_status": status,
+        "mapping_version": entry.get("version"),
+        "mapping_confidence": round(confidence, 4),
+        "mapping_provenance": PROVENANCE,
+    }
+
+
+def _fuzzy(term: str, table: Dict[str, Dict[str, Any]]):
+    if len(term) < FUZZY_MIN_LENGTH:
+        return None, 0.0
+    best, best_score = None, 0.0
+    for candidate, entry in table.items():
+        if entry.get("ambiguous") or len(candidate) < FUZZY_MIN_LENGTH:
+            continue
+        score = jellyfish.jaro_winkler_similarity(term, candidate)
+        if score > best_score:
+            best, best_score = entry, score
+    return (best, best_score) if best_score >= FUZZY_MIN else (None, best_score)
+
 
 def normalize_clinical_term(entity_type: str, raw_text: str, extracted_code: Optional[str] = None) -> Dict[str, Any]:
-    """
-    Normalizes a clinical term against the synthetic terminology dictionary.
-    
-    Args:
-        entity_type: "medications", "diagnoses", "lab_results", or "procedures"
-        raw_text: The raw text extracted from the document
-        extracted_code: Any code the LLM originally suggested (used as fallback/validation)
-        
-    Returns:
-        dict: A structured dictionary containing mapping metadata.
-    """
+    """Normalize a clinical term to a standard code. Never invents a code."""
     if not raw_text:
-        return {
-            "mapped_code": extracted_code,
-            "mapping_status": "unmapped",
-            "mapping_version": None,
-            "mapping_confidence": 0.0,
-            "mapping_provenance": "none"
-        }
-        
-    domain_dict = SYNTHETIC_DICTIONARY.get(entity_type, {})
-    term = raw_text.strip().lower()
-    
-    if term in domain_dict:
-        entry = domain_dict[term]
-        
-        # Check for ambiguity
+        return {"mapped_code": extracted_code, "mapping_status": "unmapped", "mapping_version": None,
+                "mapping_confidence": 0.0, "mapping_provenance": "none"}
+
+    table = load_domain(entity_type)
+    term = " ".join(raw_text.strip().lower().split())
+
+    entry = table.get(term)
+    if entry is not None:
         if entry.get("ambiguous"):
             logger.warning(f"Ambiguous term detected: {raw_text}")
-            return {
-                "mapped_code": None, # Never invent a code for ambiguous terms
-                "mapping_status": "ambiguous",
-                "mapping_version": None,
-                "mapping_confidence": 0.5,
-                "mapping_provenance": "synthetic_demo_curation"
-            }
-            
-        is_exact = (term == entry["canonical_name"].lower())
-        return {
-            "mapped_code": entry["mapped_code"],
-            "mapping_status": "exact" if is_exact else "mapped",
-            "mapping_version": entry.get("version"),
-            "mapping_confidence": 1.0,
-            "mapping_provenance": "synthetic_demo_curation"
-        }
-        
-    # If not mapped in our dictionary, preserve the LLM extracted code if present but mark as unmapped/rejected
-    # In a real system, we would ping an external API (UMLS, SNOMED, etc.)
-    logger.info(f"Term not found in terminology dictionary: {raw_text}")
+            return {"mapped_code": None, "mapping_status": "ambiguous", "mapping_version": None,
+                    "mapping_confidence": 0.5, "mapping_provenance": PROVENANCE}
+        exact = term == entry["canonical_name"].lower()
+        return _result(entry, "exact" if exact else "mapped", 1.0)
+
+    match, score = _fuzzy(term, table)
+    if match is not None:
+        logger.info(f"Fuzzy terminology match for '{raw_text}' (similarity {score:.3f})")
+        return _result(match, "fuzzy", score)
+
+    logger.info(f"Term not found in terminology tables: {raw_text}")
     return {
-        "mapped_code": extracted_code, # Use the LLM's code if provided, but mark it unverified
-        "mapping_status": "unmapped" if not extracted_code else "rejected", # If LLM gave a code but we can't verify it, we can call it rejected or unmapped
+        "mapped_code": extracted_code,  # keep an LLM-suggested code, but mark it unverified
+        "mapping_status": "rejected" if extracted_code else "unmapped",
         "mapping_version": None,
         "mapping_confidence": 0.0,
-        "mapping_provenance": "llm_extraction_only" if extracted_code else "none"
+        "mapping_provenance": "llm_extraction_only" if extracted_code else "none",
     }

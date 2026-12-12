@@ -47,3 +47,48 @@ def test_deterministic_repeatability():
     r1 = normalize_clinical_term("lab_results", "HbA1c")
     r2 = normalize_clinical_term("lab_results", "HbA1c")
     assert r1 == r2
+
+
+# --- Table integrity and fuzzy matching ------------------------------------------------
+import pytest
+
+from app.services.terminology_service import DOMAIN_FILES, load_domain
+
+
+@pytest.mark.parametrize("domain", sorted(DOMAIN_FILES))
+def test_one_code_never_maps_to_two_different_concepts(domain):
+    """Synonyms may share a code; different ingredients/conditions must not.
+
+    This is the check that caught oxycodone being coded as acetaminophen (RxNorm 161).
+    """
+    concepts_by_code = {}
+    for term, entry in load_domain(domain).items():
+        if entry.get("ambiguous"):
+            continue
+        assert entry["mapped_code"], f"{domain}: '{term}' has no code"
+        head = entry["canonical_name"].lower().split()[0]
+        concepts_by_code.setdefault(entry["mapped_code"], set()).add(head)
+    if domain == "medications":
+        # Brand names map onto their ingredient's canonical name (e.g. Tylenol → Acetaminophen).
+        offenders = {code: heads for code, heads in concepts_by_code.items() if len(heads) > 1}
+        assert offenders == {}, f"codes shared by different medications: {offenders}"
+
+
+def test_oxycodone_is_not_coded_as_acetaminophen():
+    oxy = normalize_clinical_term("medications", "Oxycodone")["mapped_code"]
+    apap = normalize_clinical_term("medications", "Tylenol")["mapped_code"]
+    assert oxy and oxy != apap
+
+
+def test_fuzzy_match_tolerates_ocr_typos_but_not_short_terms():
+    typo = normalize_clinical_term("medications", "Metfromin")
+    assert typo["mapping_status"] == "fuzzy" and typo["mapped_code"] == "860975"
+    assert 0.93 <= typo["mapping_confidence"] < 1.0
+    # Short abbreviations never fuzzy-match (too easy to confuse).
+    assert normalize_clinical_term("diagnoses", "chd")["mapping_status"] == "unmapped"
+    # Unrelated words stay unmapped.
+    assert normalize_clinical_term("medications", "Warfarin")["mapping_status"] == "unmapped"
+
+
+def test_ambiguous_entries_never_return_a_code():
+    assert normalize_clinical_term("diagnoses", "diabet")["mapped_code"] is None

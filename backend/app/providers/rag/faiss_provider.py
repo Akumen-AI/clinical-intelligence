@@ -107,6 +107,17 @@ class FaissVectorStoreProvider(VectorStoreProvider):
         
         self.indexes[scope] = index
 
+    def _append_to_index(self, scope: RetrievalScope, new_chunks: List[RAGChunk]) -> None:
+        """Add vectors to the existing HNSW index; rebuild only if it cannot take them."""
+        index = self.indexes.get(scope)
+        dim = len(new_chunks[0].embedding)
+        if index is None or index.d != dim or index.ntotal + len(new_chunks) != len(self.chunks_store[scope]):
+            self._rebuild_index(scope)
+            return
+        embeddings = np.array([c.embedding for c in new_chunks], dtype=np.float32)
+        faiss.normalize_L2(embeddings)
+        index.add(embeddings)
+
     def add_chunks(self, scope: RetrievalScope, chunks: List[RAGChunk]) -> None:
         if not chunks:
             return
@@ -117,9 +128,11 @@ class FaissVectorStoreProvider(VectorStoreProvider):
                 raise ValueError("Chunk must have an embedding to be added to the vector store.")
 
         with self._write_lock(scope):
-            self._load_scope(scope)  # always start from the latest on-disk state
+            # Re-read only if another process changed the file since we last saw it
+            # (every save is an atomic replace, so the mtime_ns/size fingerprint is reliable).
+            self._refresh_if_stale(scope)
             self.chunks_store[scope].extend(chunks)
-            self._rebuild_index(scope)
+            self._append_to_index(scope, chunks)
             self._save(scope)
 
     def replace_scope(self, scope: RetrievalScope, chunks: List[RAGChunk]) -> None:

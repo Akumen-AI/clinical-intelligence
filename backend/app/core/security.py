@@ -43,6 +43,7 @@ class User(BaseModel):
     patient_access: list[str] = []
     department_access: list[str] = []
     is_active: bool = True
+    must_change_password: bool = False
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
@@ -94,13 +95,20 @@ async def get_current_user(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="User not found or disabled",
             )
+        # Until an admin-issued password is changed, only the auth endpoints work.
+        if db_user.must_change_password and not request.url.path.startswith("/api/v1/auth/"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Password change required",
+            )
         return User(
             id=db_user.id,
             role=db_user.role,
             email=db_user.email,
             patient_access=db_user.patient_access,
             department_access=db_user.department_access,
-            is_active=getattr(db_user, 'is_active', True)
+            is_active=db_user.is_active,
+            must_change_password=db_user.must_change_password,
         )
     except (JWTError, ValueError):
         raise HTTPException(

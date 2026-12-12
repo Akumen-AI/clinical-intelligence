@@ -23,7 +23,7 @@ audit_log_entries, upload_logs, system_config, report_requests, scheduled_report
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `users` | `id`, `email` (unique), `password_hash`, `role`, `patient_access` (JSON list of patient ids), `department_access` (JSON list of department names), `is_active` | `role` is one of: doctor, nurse, hospital_admin, department_head, it, compliance. Reloaded on every request. |
+| `users` | `id`, `email` (unique), `password_hash`, `role`, `patient_access` (JSON list of patient ids), `department_access` (JSON list of department names), `is_active`, `must_change_password`, `failed_login_count`, `locked_until`, `password_changed_at` | `role` is one of: doctor, nurse, hospital_admin, department_head, it, compliance. Reloaded on every request. Managed through `/api/v1/admin/users`. |
 | `refresh_tokens` | `user_id`, `token_jti`, `expires_at`, `revoked` | One row per issued refresh token; supports rotation and reuse detection. |
 
 ## Patients and encounters
@@ -39,8 +39,8 @@ audit_log_entries, upload_logs, system_config, report_requests, scheduled_report
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `documents` | `document_id`, `patient_id` (nullable until linked), `filename`, `raw_uri`, `processed_uri`, `filetype`, `status`, `document_type`, `classification_confidence`, `needs_manual_review`, `rejection_reason`, `current_extraction_run_id`, `document_version`, **`deleted_at`, `deleted_by`** | `raw_uri`/`processed_uri` are `uploads/<file>` and resolve against `UPLOAD_DIR`. Soft-deleted rows are hidden from all ORM queries. |
-| `extraction_runs` | `document_id`, `extractor_name`, `extractor_version`, `config_version`, `document_version`, `status`, `supersedes_run_id` | One row per extraction attempt; re-extraction supersedes the previous run. |
+| `documents` | `document_id`, `patient_id` (nullable until linked), `filename`, `raw_uri`, `processed_uri`, `filetype`, `status`, `document_type`, `classification_confidence`, `needs_manual_review`, `rejection_reason`, `current_extraction_run_id`, `document_version`, **`deleted_at`, `deleted_by`**, `updated_at` | `raw_uri`/`processed_uri` are `uploads/<file>` and resolve against `UPLOAD_DIR`. Soft-deleted rows are hidden from all ORM queries. |
+| `extraction_runs` | `document_id`, `extractor_name`, `extractor_version`, `config_version`, `document_version`, `status`, `supersedes_run_id` | One row per extraction attempt; re-extraction supersedes the previous run. `extractor_name` is the extractor that actually ran: `rule_based`, `ollama`, `gemini` or `handwriting_gemini`. |
 | `extracted_fields` | `extraction_run_id`, `document_id`, `field_name`, `raw_value` (JSON), `confidence_score`, `bounding_box`, `verification_status`, `verified_value`, `reviewer_id` | Raw model output. Retained when a document is deleted. |
 | `layout_regions` | `document_id`, `region_type`, `bbox`, `confidence` | Layout detection output. |
 | `pending_review` | `document_id`, `field_name`, `extracted_value`, `confidence_score`, `status` (PENDING/APPROVED/REJECTED), `reviewer_id`, `reviewed_at`, **`claimed_by`, `claimed_at`, `version`** | The review queue. The claim plus the optimistic `version` prevent concurrent decisions. |
@@ -92,6 +92,7 @@ Coded entities also carry terminology-mapping metadata: `mapping_status`, `mappi
 |---|---|
 | `audit_log_entries` | Append-only: `actor_user_id`, `action_type`, `target_entity`, `patient_id`, `rationale`, `outcome`, `context` (JSON), `correlation_id`, `timestamp`. See [audit-logging.md](audit-logging.md). |
 | `report_requests` | Every natural-language report request, with resolved filters. |
-| `scheduled_reports` | Report definitions run by beat (see the status in [remediation-status.md](remediation-status.md)). |
+| `scheduled_reports` | Owner (`user_id`), `report_definition` (title + allowlisted filters), cron `schedule` (UTC), `output_format` (csv/xlsx/pdf), `is_active`, `next_run_at`, `last_run_at`, `failure_state`. |
+| `report_runs` | One row per execution: `schedule_id`, `status`, `row_count`, `error`, `file_uri` (`uploads/reports/<id>.<ext>`). |
 | `departments`, `department_completeness_settings` | Per-department toggle for documentation-completeness flags. |
 | `system_config` | Runtime overrides, e.g. the confidence threshold and watched folder. |

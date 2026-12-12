@@ -1,19 +1,25 @@
 import PropTypes from 'prop-types';
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from './contexts/useAuth';
 import LoginPage from './pages/LoginPage';
-import UploadPage from './pages/UploadPage';
-import ReviewQueuePage from './pages/ReviewQueuePage';
 
-import TimelinePage from './pages/TimelinePage';
-import PatientDashboardPage from './pages/PatientDashboardPage';
-import PolicyChatbot from './components/PolicyChatbot';
+// Route-level code splitting: each screen is fetched on first visit.
+const UploadPage = lazy(() => import('./pages/UploadPage'));
+const ReviewQueuePage = lazy(() => import('./pages/ReviewQueuePage'));
+const TimelinePage = lazy(() => import('./pages/TimelinePage'));
+const PatientDashboardPage = lazy(() => import('./pages/PatientDashboardPage'));
+const PolicyChatbot = lazy(() => import('./components/PolicyChatbot'));
+const PatientQAPage = lazy(() => import('./pages/PatientQAPage'));
+const PatientsPage = lazy(() => import('./pages/PatientsPage'));
+const OperationsDashboardPage = lazy(() => import('./pages/OperationsDashboardPage'));
+const NaturalLanguageReportPage = lazy(() => import('./pages/NaturalLanguageReportPage'));
+const AdminUsersPage = lazy(() => import('./pages/AdminUsersPage'));
+const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'));
 
-import PatientQAPage from './pages/PatientQAPage';
-import PatientsPage from './pages/PatientsPage';
-import OperationsDashboardPage from './pages/OperationsDashboardPage';
-import NaturalLanguageReportPage from './pages/NaturalLanguageReportPage';
+const PageFallback = () => (
+  <div role="status" style={{ padding: '3rem', textAlign: 'center', color: 'var(--text-muted)' }}>Loading…</div>
+);
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -89,6 +95,11 @@ const ProtectedRoute = ({ children }) => {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
+  // Admin-issued temporary password: nothing else works until it is changed.
+  if (user.must_change_password && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
+  }
+
   return children;
 };
 
@@ -103,8 +114,14 @@ const PatientIndexRedirect = () => {
 function App() {
   return (
     <ErrorBoundary>
+      <Suspense fallback={<PageFallback />}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/change-password" element={
+          <ProtectedRoute>
+            <ChangePasswordPage />
+          </ProtectedRoute>
+        } />
         
         {/* Protected routes wrapped in the Layout with Sidebar */}
         <Route path="/" element={
@@ -136,6 +153,12 @@ function App() {
           <Route path="operations-dashboard" element={
             <RoleProtectedRoute routeKey="dashboards">
               <OperationsDashboardPage />
+            </RoleProtectedRoute>
+          } />
+
+          <Route path="admin/users" element={
+            <RoleProtectedRoute routeKey="admin">
+              <AdminUsersPage />
             </RoleProtectedRoute>
           } />
 
@@ -185,6 +208,7 @@ function App() {
           <Route path="*" element={<Navigate to="/patients" replace />} />
         </Route>
       </Routes>
+      </Suspense>
     </ErrorBoundary>
   );
 }

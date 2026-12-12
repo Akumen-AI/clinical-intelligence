@@ -1,0 +1,15 @@
+# TLS front door for docker-compose.prod.yml.
+# DOMAIN=clinic.example.org → Caddy obtains and renews a Let's Encrypt certificate.
+# DOMAIN=localhost          → Caddy's internal CA (for testing the HTTPS setup locally).
+{$DOMAIN} {
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	# Large scans: keep above MAX_UPLOAD_MB plus multipart overhead.
+	request_body {
+		max_size 25MB
+	}
+	reverse_proxy frontend:80
+}

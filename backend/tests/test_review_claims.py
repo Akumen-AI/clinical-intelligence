@@ -118,3 +118,31 @@ def test_pending_list_includes_filename_and_claim(db, queued_doc):
     mine = [i for i in items if i["document_id"] == doc_id]
     assert mine and all(i["document_filename"] == "claim.pdf" for i in mine)
     assert all(i["claimed_by"] == str(user.id) for i in mine)
+
+
+def test_approve_all_requires_claim_and_respects_threshold(db, queued_doc):
+    doc_id, review_ids = queued_doc
+    db.query(PendingReview).filter(PendingReview.id == review_ids[0]).update({"confidence_score": 0.75})
+    db.query(PendingReview).filter(PendingReview.id == review_ids[1]).update({"confidence_score": 0.55})
+    db.add(PendingReview(id=str(uuid.uuid4()), document_id=doc_id, field_name="patient_assignment",
+                         extracted_value="{}", confidence_score=0.99, status=ReviewStatus.PENDING))
+    db.commit()
+    alice, _ = _nurse(db)
+    url = f"/api/v1/review/documents/{doc_id}/approve-all"
+    assert alice.post(url, json={"min_confidence": 0.7}).status_code == 409  # not claimed yet
+    alice.post(f"/api/v1/review/documents/{doc_id}/claim")
+    r = alice.post(url, json={"min_confidence": 0.7})
+    assert r.status_code == 200
+    body = r.json()
+    assert [a["id"] for a in body["approved"]] == [review_ids[0]]
+    reasons = {s["field_name"]: s["reason"] for s in body["skipped"]}
+    assert "below" in reasons["diagnoses"] and "patient assignment" in reasons["patient_assignment"]
+    db.expire_all()
+    assert db.query(PendingReview).filter(PendingReview.id == review_ids[0]).one().status == ReviewStatus.APPROVED
+
+
+def test_approve_all_rejects_too_low_thresholds(db, queued_doc):
+    doc_id, _ = queued_doc
+    alice, _ = _nurse(db)
+    alice.post(f"/api/v1/review/documents/{doc_id}/claim")
+    assert alice.post(f"/api/v1/review/documents/{doc_id}/approve-all", json={"min_confidence": 0.1}).status_code == 422

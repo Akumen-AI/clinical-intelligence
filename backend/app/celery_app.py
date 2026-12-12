@@ -13,6 +13,7 @@ celery_app = Celery(
         "app.tasks.document_tasks",
         "app.tasks.rag_tasks",
         "app.tasks.report_tasks",
+        "app.tasks.maintenance_tasks",
     ],
 )
 
@@ -46,11 +47,21 @@ celery_app.conf.beat_schedule = {
         "task": "tasks.scan_watched_folder_task",
         "schedule": float(settings.WATCHED_FOLDER_POLL_INTERVAL_SECONDS),
     },
+    "sweep-stuck-documents-every-5-minutes": {
+        "task": "tasks.sweep_stuck_documents",
+        "schedule": 300.0,
+    },
     "run-scheduled-reports-every-minute": {
         "task": "tasks.run_scheduled_reports",
         "schedule": 60.0,
     },
 }
+
+
+# Optional error tracking for workers (same PHI scrubbing as the API).
+from app.core.observability import init_error_tracking  # noqa: E402
+
+init_error_tracking(settings.SENTRY_DSN, settings.SENTRY_ENVIRONMENT)
 
 
 def is_eager() -> bool:

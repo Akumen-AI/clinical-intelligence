@@ -17,6 +17,8 @@ cd frontend && npm run lint && npm test && npm run build
   * Eager Celery.
 
   A test run must never modify tracked files or your dev database. If `git status` changes after `pytest`, that is a bug.
+* **Full stack:** with `docker compose up -d --build` running, `scripts/smoke_test.sh` and `scripts/e2e.sh` exercise the real pipeline and the browser flows. CI runs both, plus `scripts/restore_drill.sh`.
+* **Extraction changes:** run `python scripts/evaluate_printed_extraction.py --provider rule` before and after, and do not regress the numbers in `docs/evaluation.md`.
 * **Lint runs with `--max-warnings 0`.** Fix hook-dependency warnings properly. For example, use `useCallback`, or read values that must not retrigger an effect through `src/utils/useLatest.js`. Don't suppress the warning.
 
 ## Database changes

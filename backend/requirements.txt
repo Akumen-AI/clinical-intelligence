@@ -13,6 +13,9 @@ email-validator==2.3.0
 python-dotenv==1.2.3
 slowapi==0.1.10
 structlog==26.1.0
+# Observability: Prometheus metrics (/metrics) and optional Sentry error tracking.
+prometheus-client==0.26.0
+sentry-sdk[fastapi,celery]==3.1.0
 
 # --- Database ---
 sqlalchemy[asyncio]==2.0.52
@@ -41,10 +44,10 @@ numpy==2.3.5
 # PaddleX/PaddleOCR has better compatibility with pandas 2.x native wheels.
 pandas>=2.2,<3.0
 paddleocr==3.7.0
-# Paddle publishes Linux ARM64 wheels later than x86_64/macOS; Docker on Apple Silicon
-# builds linux/aarch64 images.
-paddlepaddle==3.3.1; platform_system != "Linux" or platform_machine != "aarch64"
-paddlepaddle==3.2.2; platform_system == "Linux" and platform_machine == "aarch64"
+# No Linux ARM64 wheel exists for 3.3.x, and 3.2.2 (the newest ARM64 wheel) segfaults during
+# OCR inference. Linux ARM64 is therefore unsupported: the Docker image is built for
+# linux/amd64 (emulated on Apple Silicon). macOS and Linux x86_64 install natively.
+paddlepaddle==3.3.1
 # LayoutParser is loaded lazily; its Detectron2 backend must be installed
 # separately where supported by the host platform.
 layoutparser==0.3.4

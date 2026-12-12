@@ -34,7 +34,12 @@ class Settings(BaseSettings):
     SECRET_KEY: str = ""
     DEV_MODE: bool = False
     COOKIE_SECURE: bool = True
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24
+    # Short-lived access token; the SPA refreshes transparently (single shared refresh call).
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    LOGIN_MAX_FAILED_ATTEMPTS: int = 5
+    # Double-submit CSRF check for cookie-authenticated state changes (app/core/csrf.py).
+    CSRF_PROTECTION: bool = True
+    LOGIN_LOCKOUT_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
 
@@ -50,6 +55,10 @@ class Settings(BaseSettings):
     # When true, tasks run in-process (no Redis/worker needed). Not durable: use only for
     # local development and tests. Unset → follows DEV_MODE (eager in dev, broker in prod).
     CELERY_TASK_ALWAYS_EAGER: Optional[bool] = None
+
+    # --- Observability ---
+    SENTRY_DSN: str = ""            # empty = error tracking off
+    SENTRY_ENVIRONMENT: str = "development"
 
     # --- AI providers ---
     AI_PROVIDER: str = "ollama"
@@ -71,12 +80,17 @@ class Settings(BaseSettings):
 
     WATCHED_FOLDER_PATH: str = str(BACKEND_DIR / "app" / "data" / "scanner_intake")
     WATCHED_FOLDER_POLL_INTERVAL_SECONDS: int = 30
+    # Documents still mid-pipeline after this long are marked failed by the sweeper.
+    STUCK_DOCUMENT_MINUTES: int = 30
 
     # --- Handwriting Extraction Settings ---
     HANDWRITING_EXTRACTION_ENABLED: bool = True
     HANDWRITING_OCR_CONFIDENCE_THRESHOLD: float = 0.85
     HANDWRITING_LOW_CONFIDENCE_PROPORTION: float = 0.15
     HANDWRITING_CONSECUTIVE_LOW_CONFIDENCE_COUNT: int = 3
+    # Handwriting-extracted fields always go to review unless this is enabled. Enable only
+    # after scripts/evaluate_handwriting_extraction.py shows acceptable precision.
+    HANDWRITING_AUTO_ACCEPT: bool = False
 
     @field_validator("UPLOAD_DIR", "VECTOR_STORE_DIR", "WATCHED_FOLDER_PATH")
     @classmethod

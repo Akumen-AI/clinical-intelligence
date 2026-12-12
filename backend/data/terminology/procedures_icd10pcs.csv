@@ -1,0 +1,4 @@
+# Demo subset for the synthetic dataset. Validate every code against the official
+# release (RxNorm/ICD-10-CM/LOINC/ICD-10-PCS) before any production use.
+term,code,canonical_name,version,ambiguous
+"total knee arthroplasty, right",0SRD0JZ,Replacement of Right Knee Joint with Synthetic Substitute,ICD-10-PCS 2024,

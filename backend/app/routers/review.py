@@ -7,6 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status, BackgroundTasks, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field
 from PIL import Image
 
 from app.database import get_db
@@ -37,6 +38,17 @@ router = APIRouter(
     prefix="/review",
     tags=["Confidence Routing & Pending Review (Epic 2.5 FR-10)"],
 )
+
+class ClaimResponse(BaseModel):
+    document_id: str
+    claimed: int
+    expires_at: str
+
+
+class ReleaseResponse(BaseModel):
+    document_id: str
+    released: int
+
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
@@ -93,7 +105,7 @@ def _render_document_image(raw_uri: str, filetype: str) -> Image.Image:
     ft = (filetype or "").lower().strip(".")
     if ft == "pdf":
         try:
-            import fitz
+            import pymupdf as fitz
             pdf_doc = fitz.open(abs_path)
             if pdf_doc.page_count == 0:
                 raise ValueError("PDF produced no pages")
@@ -536,6 +548,7 @@ def review_pending_field(
 @router.post(
     "/documents/{document_id}/claim",
     status_code=status.HTTP_200_OK,
+    response_model=ClaimResponse,
     summary="Claim all pending review items of a document for the current reviewer",
 )
 def claim_document_reviews(document_id: str, http_request: Request, db: Session = Depends(get_db)):
@@ -587,9 +600,63 @@ def claim_document_reviews(document_id: str, http_request: Request, db: Session 
     return {"document_id": document_id, "claimed": claimed, "expires_at": (now + CLAIM_TTL).isoformat()}
 
 
+class ApproveAllRequest(BaseModel):
+    min_confidence: float = Field(0.7, ge=0.5, le=1.0, description="Approve items at or above this confidence")
+
+
+@router.post(
+    "/documents/{document_id}/approve-all",
+    status_code=status.HTTP_200_OK,
+    summary="Approve every pending item of a claimed document at or above a confidence level",
+)
+def approve_all_document_reviews(
+    document_id: str,
+    payload: ApproveAllRequest,
+    background_tasks: BackgroundTasks,
+    http_request: Request,
+    db: Session = Depends(get_db),
+):
+    """
+    POST /api/v1/review/documents/{document_id}/approve-all
+
+    Bulk "accept as extracted" for the reviewer who holds the document's claim. Each item
+    goes through the normal per-item decision (authorization, optimistic lock, canonical
+    write, audit entry). Patient assignment is never bulk-approved. Items that cannot be
+    approved are reported in ``skipped`` with the reason.
+    """
+    AuthorizationService.assert_can_access_document(db, http_request.state.user, document_id, Operation.WRITE)
+    me = str(http_request.state.user.id)
+    now = datetime.now(timezone.utc)
+    pending = db.query(PendingReview).filter(
+        PendingReview.document_id == document_id, PendingReview.status == ReviewStatus.PENDING
+    ).all()
+    if not pending:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No pending review items for this document.")
+    if not all(_claim_is_live(rec, now) and rec.claimed_by == me for rec in pending):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="Claim the document before bulk-approving its items.")
+
+    approved, skipped = [], []
+    for rec in pending:
+        if rec.field_name == "patient_assignment":
+            skipped.append({"id": rec.id, "field_name": rec.field_name, "reason": "patient assignment needs an explicit decision"})
+            continue
+        if rec.confidence_score < payload.min_confidence:
+            skipped.append({"id": rec.id, "field_name": rec.field_name, "reason": "below the chosen confidence"})
+            continue
+        try:
+            review_pending_field(rec.id, ReviewActionRequest(action="approve"), background_tasks, http_request, db)
+            approved.append({"id": rec.id, "field_name": rec.field_name})
+        except HTTPException as exc:
+            db.rollback()
+            skipped.append({"id": rec.id, "field_name": rec.field_name, "reason": str(exc.detail)})
+    return {"document_id": document_id, "approved": approved, "skipped": skipped}
+
+
 @router.delete(
     "/documents/{document_id}/claim",
     status_code=status.HTTP_200_OK,
+    response_model=ReleaseResponse,
     summary="Release the current reviewer's claim on a document",
 )
 def release_document_reviews(document_id: str, http_request: Request, db: Session = Depends(get_db)):

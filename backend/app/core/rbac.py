@@ -12,6 +12,9 @@ RBAC_MATRIX: Dict[str, Union[Set[UserRole], Dict[str, Set[UserRole]]]] = {
         "POST": {UserRole.NURSE}
     },
     "/api/v1/documents/config/watched-folder": {UserRole.HOSPITAL_ADMIN},
+    "/api/v1/documents/{id}/reprocess": {
+        "POST": {UserRole.NURSE, UserRole.HOSPITAL_ADMIN}
+    },
     "/api/v1/documents/upload-logs": {UserRole.COMPLIANCE, UserRole.HOSPITAL_ADMIN},
     "/api/v1/documents": {UserRole.DOCTOR, UserRole.NURSE, UserRole.HOSPITAL_ADMIN},
     "/api/v1/timeline": {UserRole.DOCTOR, UserRole.NURSE, UserRole.HOSPITAL_ADMIN},
@@ -25,9 +28,13 @@ RBAC_MATRIX: Dict[str, Union[Set[UserRole], Dict[str, Set[UserRole]]]] = {
         "POST": {UserRole.NURSE},
         "DELETE": {UserRole.NURSE},
     },
+    "/api/v1/review/documents/{id}/approve-all": {
+        "POST": {UserRole.NURSE},
+    },
     "/api/v1/dashboards": {UserRole.HOSPITAL_ADMIN, UserRole.DEPARTMENT_HEAD},
     "/api/v1/dashboards/patient": {UserRole.DOCTOR, UserRole.HOSPITAL_ADMIN},
-    "/api/v1/reports": {UserRole.DOCTOR, UserRole.HOSPITAL_ADMIN},
+    # Reports are always scoped to the caller (patients for doctors, departments for heads).
+    "/api/v1/reports": {UserRole.DOCTOR, UserRole.HOSPITAL_ADMIN, UserRole.DEPARTMENT_HEAD},
 
     # Patients (read, create, update, ask)
     "/api/v1/patients/{id}/ask": {UserRole.DOCTOR},
@@ -37,6 +44,9 @@ RBAC_MATRIX: Dict[str, Union[Set[UserRole], Dict[str, Set[UserRole]]]] = {
     "/api/v1/policy-chat/upload": {UserRole.HOSPITAL_ADMIN, UserRole.IT, UserRole.COMPLIANCE},
     "/api/v1/policy-chat": {UserRole.DOCTOR, UserRole.NURSE, UserRole.HOSPITAL_ADMIN},
     
+    # User & access administration
+    "/api/v1/admin": {UserRole.HOSPITAL_ADMIN},
+
     # Audit Logs (correction-logs)
     "/api/v1/correction-logs": {UserRole.HOSPITAL_ADMIN, UserRole.COMPLIANCE},
     "/api/v1/audit-log": {UserRole.COMPLIANCE},

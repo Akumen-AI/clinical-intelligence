@@ -69,10 +69,12 @@ export default function ReviewFieldCard({
           setEditMode(true);
           break;
         case 'arrowleft':
+        case 'k':
           e.preventDefault();
           onPrev();
           break;
         case 'arrowright':
+        case 'j':
           e.preventDefault();
           onNext();
           break;

@@ -77,7 +77,7 @@ def persist_layout_regions(db: Session, document: Document) -> List[LayoutRegion
     path = _absolute_backend_path(document.processed_uri)
     temporary_path = None
     if document.filetype.lower() == "pdf":
-        import fitz
+        import pymupdf as fitz
 
         pdf = fitz.open(path)
         if not pdf.page_count:

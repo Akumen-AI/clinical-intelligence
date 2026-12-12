@@ -1,0 +1,23 @@
+# Demo subset for the synthetic dataset. Validate every code against the official
+# release (RxNorm/ICD-10-CM/LOINC/ICD-10-PCS) before any production use.
+term,code,canonical_name,version,ambiguous
+metformin,860975,Metformin,RxNorm 2024-05,
+metformin 500mg,860975,Metformin 500mg,RxNorm 2024-05,
+glimepiride,310340,Glimepiride,RxNorm 2024-05,
+glimepiride 2mg,310340,Glimepiride 2mg,RxNorm 2024-05,
+lisinopril,314076,Lisinopril,RxNorm 2024-05,
+lisinopril 10mg,314076,Lisinopril 10mg,RxNorm 2024-05,
+amlodipine,197361,Amlodipine,RxNorm 2024-05,
+amlodipine 5mg,197361,Amlodipine 5mg,RxNorm 2024-05,
+albuterol,745679,Albuterol,RxNorm 2024-05,
+albuterol inhaler,745679,Albuterol inhaler,RxNorm 2024-05,
+fluticasone,352362,Fluticasone,RxNorm 2024-05,
+fluticasone inhaler,352362,Fluticasone inhaler,RxNorm 2024-05,
+oxycodone,7804,Oxycodone,RxNorm 2024-05,
+oxycodone 5mg,7804,Oxycodone 5mg,RxNorm 2024-05,
+naproxen,748797,Naproxen,RxNorm 2024-05,
+naproxen 250mg,748797,Naproxen 250mg,RxNorm 2024-05,
+furosemide,315966,Furosemide,RxNorm 2024-05,
+furosemide 40mg,315966,Furosemide 40mg,RxNorm 2024-05,
+lantus,274783,Lantus,RxNorm 2024-05,
+tylenol,161,Acetaminophen,RxNorm 2024-05,

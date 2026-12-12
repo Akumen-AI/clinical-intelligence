@@ -12,6 +12,11 @@ export const loginPath = () => `${APP_BASE.replace(/\/$/, '')}/login`;
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
+  // CSRF double-submit: echo the readable csrf_token cookie on every request
+  // (the server checks it on state-changing, cookie-authenticated calls).
+  xsrfCookieName: 'csrf_token',
+  xsrfHeaderName: 'X-CSRF-Token',
+  withXSRFToken: true,
   headers: {
     Accept: 'application/json',
   },

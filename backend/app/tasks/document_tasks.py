@@ -187,9 +187,13 @@ def process_document_task(self, document_id: str, actor_id: Optional[str] = None
             )
         
         from app.services.classification.gemini_classifier import GeminiClassifier
+        from app.services.classification.keyword_classifier import KeywordClassifier
         if isinstance(classifier, GeminiClassifier):
             provider = "gemini"
             model_name = classifier.model_name
+        elif isinstance(classifier, KeywordClassifier):
+            provider = "keyword"
+            model_name = "keyword-v1"
         else:
             provider = "ollama"
             model_name = settings.OLLAMA_MODEL
@@ -253,44 +257,52 @@ def process_document_task(self, document_id: str, actor_id: Optional[str] = None
         
     except Exception as exc:
         logger.error(f"[Document Task] Background processing error for document {document_id}: {exc}")
+        if self.request.is_eager:
+            # Eager mode has no worker to retry on: record the failure now so the
+            # document reaches a terminal state instead of sticking mid-pipeline.
+            _record_failure(db, document_id, actor_uuid, exc)
+            return
         try:
             # Retry transient failures with exponential backoff (5s, 10s, 20s)
             countdown = self.default_retry_delay * (2 ** self.request.retries)
             raise self.retry(exc=exc, countdown=countdown)
         except self.MaxRetriesExceededError:
             logger.critical(f"[Document Task] Max retries exceeded for document {document_id}. Marking as FAILED.")
-            try:
-                # Need to use a fresh query in case session is dirty
-                db.rollback()
-                failed_doc = db.query(Document).filter(Document.document_id == document_id).first()
-                # Capture the stage that failed before overwriting the status.
-                failed_stage = "document_processing"
-                if failed_doc:
-                    if failed_doc.status == DocumentStatus.CLASSIFYING.value:
-                        failed_stage = "document_classified"
-                    elif failed_doc.status == DocumentStatus.EXTRACTING.value:
-                        failed_stage = "document_extracted"
-                    failed_doc.status = DocumentStatus.FAILED.value
-                    failed_doc.rejection_reason = f"Background processing failed: {str(exc)}"
-                    db.commit()
-                if actor_uuid:
-                    from app.services import audit_service
-
-                    audit_service.write_entry(
-                        db=db,
-                        actor_user_id=actor_uuid,
-                        action_type=failed_stage,
-                        target_entity=f"document:{document_id}",
-                        patient_id=None,
-                        rationale=f"Failed to process document: {str(exc)}",
-                        outcome="failure"
-                    )
-            except Exception as dberr:
-                logger.error(f"[Document Task] Failed to update FAILED status: {dberr}")
+            _record_failure(db, document_id, actor_uuid, exc)
             raise exc
     finally:
         gc.collect()
         db.close()
+
+
+def _record_failure(db: Session, document_id: str, actor_uuid, exc: Exception) -> None:
+    """Terminal failure: status FAILED with the reason, plus an audit entry."""
+    try:
+        db.rollback()  # the session may be dirty from the failed stage
+        failed_doc = db.query(Document).filter(Document.document_id == document_id).first()
+        # Capture the stage that failed before overwriting the status.
+        failed_stage = "document_processing"
+        if failed_doc:
+            if failed_doc.status == DocumentStatus.CLASSIFYING.value:
+                failed_stage = "document_classified"
+            elif failed_doc.status == DocumentStatus.EXTRACTING.value:
+                failed_stage = "document_extracted"
+            failed_doc.status = DocumentStatus.FAILED.value
+            failed_doc.rejection_reason = f"Background processing failed: {str(exc)}"[:500]
+            db.commit()
+        if actor_uuid:
+            from app.services import audit_service
+            audit_service.write_entry(
+                db=db,
+                actor_user_id=actor_uuid,
+                action_type=failed_stage,
+                target_entity=f"document:{document_id}",
+                patient_id=failed_doc.patient_id if failed_doc else None,
+                rationale=f"Failed to process document: {str(exc)}",
+                outcome="failure"
+            )
+    except Exception as dberr:
+        logger.error(f"[Document Task] Failed to update FAILED status: {dberr}")
 
 
 @celery_app.task(bind=True, name="tasks.scan_watched_folder_task")

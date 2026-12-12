@@ -102,6 +102,14 @@ def set_confidence_threshold(threshold: float, db: Optional[Session] = None) -> 
             db.close()
 
 
+def _is_handwriting_extraction(db: Session, document: Document) -> bool:
+    from app.models.extraction_run import ExtractionRun
+    if not document.current_extraction_run_id:
+        return False
+    run = db.query(ExtractionRun).filter(ExtractionRun.run_id == document.current_extraction_run_id).first()
+    return bool(run and run.extractor_name == "handwriting_gemini")
+
+
 def route_extraction_result(
     extraction_result: dict,
     db: Optional[Session] = None,
@@ -136,6 +144,10 @@ def route_extraction_result(
             if doc_type == "unknown":
                 trust_gate_passed = False
             elif document.classification_confidence is not None and document.classification_confidence < threshold:
+                trust_gate_passed = False
+            elif _is_handwriting_extraction(db, document) and not settings.HANDWRITING_AUTO_ACCEPT:
+                # Handwriting transcription accuracy is not proven (docs/evaluation.md):
+                # every handwriting-extracted field needs a human decision.
                 trust_gate_passed = False
         
         if document and not document.patient_id:
@@ -176,6 +188,7 @@ def route_extraction_result(
 
         routed_to_canonical: List[str] = []
         routed_to_review: List[str] = []
+        routed_absent: List[str] = []
 
         pending_records: List[PendingReview] = []
 
@@ -191,7 +204,15 @@ def route_extraction_result(
                 confidence = 0.0
 
             total_confidence += confidence
-            field_count += 1            # Inclusive check: confidence >= threshold -> canonical record
+            field_count += 1
+
+            # Absent fields carry no value to verify: never queue them for review.
+            # (Missing documentation is surfaced by the completeness check instead.)
+            if value is None or value == "" or value == [] or value == {}:
+                routed_absent.append(field_name)
+                continue
+
+            # Inclusive check: confidence >= threshold -> canonical record
             if confidence >= threshold and trust_gate_passed:
                 canonical_record_service.upsert_field(
                     document_id=document_id,
@@ -230,7 +251,8 @@ def route_extraction_result(
 
         logger.info(
             f"[ConfidenceRouter] Routed document {document_id}: "
-            f"{len(routed_to_canonical)} to canonical, {len(routed_to_review)} to review "
+            f"{len(routed_to_canonical)} to canonical, {len(routed_to_review)} to review, "
+            f"{len(routed_absent)} absent "
             f"(threshold={threshold:.2f})"
         )
 

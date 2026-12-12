@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy import func, select
@@ -90,7 +90,7 @@ def get_occupancy_metric(db: Session, department: Optional[str], start_date: Opt
     if department:
         query = query.filter(Visit.department == department)
     
-    target_dt = _coerce_date(end_date) or datetime.utcnow()
+    target_dt = _coerce_date(end_date) or datetime.now(timezone.utc).replace(tzinfo=None)
     query = query.filter(Visit.admission_date <= target_dt)
     query = query.filter((Visit.discharge_date.is_(None)) | (Visit.discharge_date > target_dt))
     

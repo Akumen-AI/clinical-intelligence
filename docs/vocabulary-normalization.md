@@ -6,6 +6,21 @@ The clinical vocabulary normalization feature (FR-15) for ICD-10, SNOMED CT, RxN
 
 This means the system will capture and normalize these codes *only if they are explicitly stated in the source document* alongside the clinical entity (e.g., `Essential Hypertension [SNOMED 59621000]`). The system uses regex pattern matching and targeted LLM extraction to identify these labeled codes from the raw text.
 
+## How it works today
+
+* Vocabulary tables live in `backend/data/terminology/` as versioned CSV files:
+  * RxNorm (medications)
+  * ICD-10-CM (diagnoses)
+  * LOINC (labs)
+  * ICD-10-PCS (procedures)
+* They are a **demo subset** matching the synthetic dataset. Every code must be validated against the official release before production use.
+* Matching order:
+  1. Exact term or synonym (`exact` / `mapped`).
+  2. Conservative fuzzy match for OCR typos: Jaro-Winkler 0.93 or higher, terms of at least 5 characters (`fuzzy`, confidence = similarity).
+  3. Otherwise `unmapped`, or `rejected` when only an LLM-suggested code exists.
+* Ambiguous entries never yield a code.
+* A consistency test fails if one code maps to two different concepts. It caught a real error: `oxycodone` was coded as RxNorm 161, which is **acetaminophen**. It is now 7804.
+
 ## Rationale & Licensing Considerations
 
 This scoped implementation represents a deliberate design choice based on the following considerations:

@@ -24,7 +24,7 @@ module.exports = {
       globals: { vi: 'readonly', describe: 'readonly', it: 'readonly', expect: 'readonly', beforeEach: 'readonly' },
     },
     {
-      files: ['vite.config.js'],
+      files: ['vite.config.js', 'playwright.config.js', 'e2e/**'],
       env: { node: true },
     },
   ],
