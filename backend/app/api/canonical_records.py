@@ -65,10 +65,11 @@ def list_canonical_records(
     Returns a paginated list of all canonical patient records, joined with
     their source document and extracted field metadata.
     """
-    try:
-        AuthorizationService.assert_can_access_patient(http_request.state.user, patient_id)
-    except HTTPException as e:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
+    if patient_id:
+        try:
+            AuthorizationService.assert_can_access_patient(http_request.state.user, patient_id)
+        except HTTPException as e:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
 
     query = (
         db.query(CanonicalPatientRecord, Document, ExtractedField)
@@ -81,6 +82,10 @@ def list_canonical_records(
         query = query.filter(CanonicalPatientRecord.document_id == document_id)
     if patient_id:
         query = query.filter(Document.patient_id == patient_id)
+    else:
+        patient_filter = AuthorizationService.get_patient_access_filter(http_request.state.user, Document.patient_id)
+        if patient_filter is not None:
+            query = query.filter(patient_filter)
     if field_name:
         query = query.filter(CanonicalPatientRecord.field_name == field_name)
     if search:

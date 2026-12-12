@@ -17,7 +17,9 @@ ALLOWED_MIME_TYPES = {
     "tiff": {"image/tiff", "image/x-tiff"}
 }
 
-MAX_FILE_SIZE_MB = 20.0
+from app.config import settings as _settings
+
+MAX_FILE_SIZE_MB = float(_settings.MAX_UPLOAD_MB)
 MAX_FILE_SIZE_BYTES = int(MAX_FILE_SIZE_MB * 1024 * 1024)
 
 # Standardized Error Messages
@@ -74,6 +76,28 @@ def validate_file_size(file_bytes: bytes, max_size_mb: float = MAX_FILE_SIZE_MB)
     max_bytes = int(max_size_mb * 1024 * 1024)
     if len(file_bytes) > max_bytes:
         raise FileValidationError(ERR_LARGE_FILE)
+
+MAGIC_NUMBERS = {
+    "pdf": [b"%PDF-"],
+    "png": [b"\x89PNG\r\n\x1a\n"],
+    "jpg": [b"\xff\xd8\xff"],
+    "jpeg": [b"\xff\xd8\xff"],
+    "tiff": [b"II*\x00", b"MM\x00*"]
+}
+
+def validate_magic_numbers(file_bytes: bytes, extension: str) -> None:
+    if not file_bytes:
+        raise FileValidationError(ERR_EMPTY_FILE)
+    
+    signatures = MAGIC_NUMBERS.get(extension)
+    if not signatures:
+        raise FileValidationError(ERR_UNSUPPORTED_TYPE)
+        
+    for sig in signatures:
+        if file_bytes.startswith(sig):
+            return
+            
+    raise FileValidationError(f"File content does not match the '{extension}' extension.")
 
 def validate_pdf(file_bytes: bytes) -> None:
     """
@@ -139,6 +163,10 @@ def detect_corruption(file_bytes: bytes, filename: str, content_type: Optional[s
     
     # 3. MIME type check
     validate_mime_type(content_type, ext)
+
+    # 3.5 Magic Number check
+    validate_magic_numbers(file_bytes, ext)
+
     
     # 4. Format-specific corruption & integrity check
     if ext == "pdf":

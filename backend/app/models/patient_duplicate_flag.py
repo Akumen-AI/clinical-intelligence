@@ -6,6 +6,7 @@ from sqlalchemy.types import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 from app.models.audit_log import GUID
+from app.db.types import UserRef
 
 
 class PatientDuplicateFlag(Base):
@@ -19,5 +20,5 @@ class PatientDuplicateFlag(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
     flagged_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    resolved_by: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("users.id"), nullable=True)
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(UserRef, ForeignKey("users.id"), nullable=True)
     merged_into_id: Mapped[uuid.UUID | None] = mapped_column(GUID, ForeignKey("patients.patient_id"), nullable=True)

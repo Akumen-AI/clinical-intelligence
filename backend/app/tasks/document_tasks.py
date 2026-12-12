@@ -9,7 +9,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 from celery.exceptions import Ignore
 from redis import Redis
-from redis.exceptions import LockError
+from redis.exceptions import LockError, ConnectionError as RedisConnectionError
 
 from app.celery_app import celery_app
 from app.database import Base
@@ -19,9 +19,11 @@ from app.utils.validators import FileValidationError
 
 logger = logging.getLogger("app.tasks.document_tasks")
 
-# Initialize a standard Redis client for locking (matching celery broker)
-redis_url = os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0")
-redis_client = Redis.from_url(redis_url)
+from app.config import settings as _settings
+
+# Standard Redis client for distributed locking (same instance as the Celery broker).
+# Redis.from_url does not connect until first use.
+redis_client = Redis.from_url(_settings.CELERY_BROKER_URL)
 
 @celery_app.task(bind=True, max_retries=3, default_retry_delay=5)
 def process_document_task(self, document_id: str, actor_id: Optional[str] = None, correlation_id: Optional[str] = None):
@@ -61,11 +63,31 @@ def process_document_task(self, document_id: str, actor_id: Optional[str] = None
             db.commit()
             db.refresh(doc)
             logger.info(f"[Document Task] Preprocessed document {document_id} in {elapsed_time_ms}ms")
+            if actor_uuid:
+                audit_service.write_entry(
+                    db=db,
+                    actor_user_id=actor_uuid,
+                    action_type="document_preprocessed",
+                    target_entity=f"document:{document_id}",
+                    patient_id=doc.patient_id,
+                    rationale=f"Preprocessed successfully in {elapsed_time_ms}ms",
+                    outcome="success"
+                )
         except Exception as e:
             doc.rejection_reason = f"Preprocessing failed: {str(e)}"
             doc.status = DocumentStatus.FAILED.value
             db.commit()
             logger.error(f"[Document Task] Preprocessing failed for document {document_id}: {str(e)}")
+            if actor_uuid:
+                audit_service.write_entry(
+                    db=db,
+                    actor_user_id=actor_uuid,
+                    action_type="document_preprocessed",
+                    target_entity=f"document:{document_id}",
+                    patient_id=doc.patient_id if doc else None,
+                    rationale=f"Preprocessing failed: {str(e)}",
+                    outcome="failure"
+                )
             raise
 
         # Epic 1.4: Document Classification
@@ -104,12 +126,8 @@ def process_document_task(self, document_id: str, actor_id: Optional[str] = None
                     from app.services.handwriting.factory import get_handwriting_extractor
                     hw_extractor = get_handwriting_extractor()
                     image_source = doc.processed_uri or doc.raw_uri
-                    image_abs_path = os.path.abspath(
-                        os.path.join(
-                            os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
-                            image_source,
-                        )
-                    )
+                    from app.utils.paths import resolve_storage_path
+                    image_abs_path = resolve_storage_path(image_source)
                     handwriting_result = hw_extractor.extract_from_image(
                         image_abs_path,
                         document_type=None,
@@ -121,12 +139,24 @@ def process_document_task(self, document_id: str, actor_id: Optional[str] = None
                     handwriting_result = None
 
         if not ocr_text:
-            logger.warning(f"[Document Task] No text could be extracted from document {document_id}. Skipping classification.")
+            # Terminal state: nothing to classify or extract. A human must look at the scan.
+            logger.warning(f"[Document Task] No text could be extracted from document {document_id}. Routing to manual review.")
             doc.document_type = "Unknown"
             doc.classification_confidence = 0.0
             doc.needs_manual_review = True
-            doc.status = DocumentStatus.CLASSIFIED.value
+            doc.rejection_reason = "No text could be extracted (blank or unreadable scan). Manual review required."
+            doc.status = DocumentStatus.PENDING_REVIEW.value
             db.commit()
+            if actor_uuid:
+                audit_service.write_entry(
+                    db=db,
+                    actor_user_id=actor_uuid,
+                    action_type="document_classified",
+                    target_entity=f"document:{document_id}",
+                    patient_id=doc.patient_id,
+                    rationale="No text extracted; routed to manual review",
+                    outcome="failure"
+                )
             return
         
         start_time = time.time()
@@ -145,6 +175,16 @@ def process_document_task(self, document_id: str, actor_id: Optional[str] = None
         doc.status = DocumentStatus.CLASSIFIED.value
         db.commit()
         db.refresh(doc)
+        if actor_uuid:
+            audit_service.write_entry(
+                db=db,
+                actor_user_id=actor_uuid,
+                action_type="document_classified",
+                target_entity=f"document:{document_id}",
+                patient_id=doc.patient_id,
+                rationale=f"Classified as {result.document_type} with confidence {result.confidence}",
+                outcome="success"
+            )
         
         from app.services.classification.gemini_classifier import GeminiClassifier
         if isinstance(classifier, GeminiClassifier):
@@ -223,19 +263,26 @@ def process_document_task(self, document_id: str, actor_id: Optional[str] = None
                 # Need to use a fresh query in case session is dirty
                 db.rollback()
                 failed_doc = db.query(Document).filter(Document.document_id == document_id).first()
+                # Capture the stage that failed before overwriting the status.
+                failed_stage = "document_processing"
                 if failed_doc:
+                    if failed_doc.status == DocumentStatus.CLASSIFYING.value:
+                        failed_stage = "document_classified"
+                    elif failed_doc.status == DocumentStatus.EXTRACTING.value:
+                        failed_stage = "document_extracted"
                     failed_doc.status = DocumentStatus.FAILED.value
                     failed_doc.rejection_reason = f"Background processing failed: {str(exc)}"
                     db.commit()
                 if actor_uuid:
                     from app.services import audit_service
+
                     audit_service.write_entry(
                         db=db,
                         actor_user_id=actor_uuid,
-                        action_type="document_extracted",
+                        action_type=failed_stage,
                         target_entity=f"document:{document_id}",
                         patient_id=None,
-                        rationale=f"Failed to extract document fields: {str(exc)}",
+                        rationale=f"Failed to process document: {str(exc)}",
                         outcome="failure"
                     )
             except Exception as dberr:
@@ -253,17 +300,28 @@ def scan_watched_folder_task(self):
     Uses a Redis lock to ensure only one worker processes the folder at a time.
     """
     lock_name = "clinical_platform:folder_watcher_lock"
+
+    def _scan():
+        db: Session = app.database.SessionLocal()
+        try:
+            from app.services.folder_watcher_service import scan_watched_folder_logic
+            system_actor = uuid.UUID('00000000-0000-0000-0000-000000000001')
+            scan_watched_folder_logic(db, system_actor)
+        finally:
+            db.close()
+
     # Acquire lock for 5 minutes max
     try:
         with redis_client.lock(lock_name, timeout=300, blocking_timeout=1):
             logger.info("[FolderWatcher] Lock acquired, scanning folder.")
-            db: Session = app.database.SessionLocal()
-            try:
-                from app.services.folder_watcher_service import scan_watched_folder_logic
-                system_actor = uuid.UUID('00000000-0000-0000-0000-000000000001')
-                scan_watched_folder_logic(db, system_actor)
-            finally:
-                db.close()
+            _scan()
     except LockError:
         logger.debug("[FolderWatcher] Lock already acquired by another worker. Skipping scan.")
         raise Ignore()
+    except RedisConnectionError:
+        if celery_app.conf.task_always_eager:
+            # Single-process eager mode: no concurrent workers, so no lock is needed.
+            logger.warning("[FolderWatcher] Redis unavailable in eager mode; scanning without a lock.")
+            _scan()
+        else:
+            raise

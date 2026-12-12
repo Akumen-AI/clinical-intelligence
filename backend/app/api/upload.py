@@ -1,7 +1,7 @@
 from typing import List, Union, Optional
 import mimetypes
 import os
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Request, status, BackgroundTasks
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Request, Response, Query, status, BackgroundTasks
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -18,8 +18,10 @@ from app.schemas.upload import (
 from app.services import upload_service
 from app.services.validation_service import ValidationService
 from app.utils.validators import FileValidationError
+from app.tasks.dispatch import enqueue
+from app.config import settings
 from pydantic import BaseModel
-from app.core.authorization import AuthorizationService, ResourceType, Operation, Operation
+from app.core.authorization import AuthorizationService, ResourceType, Operation
 
 class WatchedFolderConfigResponse(BaseModel):
     path: str
@@ -59,6 +61,24 @@ async def update_watched_folder_config(
 
 from app.core.rate_limit import limiter
 
+
+def _queue_processing(db: Session, doc, actor_id, correlation_id, background_tasks: BackgroundTasks) -> None:
+    """Hand the document to the pipeline. If the queue is down, fail loudly and visibly."""
+    from app.tasks.document_tasks import process_document_task
+    from app.tasks.dispatch import QueueUnavailableError
+    from app.models.document import DocumentStatus
+    try:
+        enqueue(process_document_task, doc.document_id, str(actor_id), correlation_id, background_tasks=background_tasks)
+    except QueueUnavailableError:
+        doc.status = DocumentStatus.FAILED.value
+        doc.rejection_reason = "Processing queue unavailable; the document was stored but not processed. Re-upload once the queue is back."
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Document stored but the processing queue is unavailable. Please retry shortly.",
+        )
+
+
 @router.post(
     "/upload",
     response_model=UploadSummaryResponse,
@@ -81,7 +101,7 @@ async def upload_documents(
     POST /api/v1/documents/upload
     
     Accepts clinical documents (PDF, PNG, JPG, JPEG, TIFF) individually or in bulk.
-    Validates file extensions, MIME types, sizes (<20MB), and file readability/corruption before queueing.
+    Validates file extensions, MIME types, sizes (MAX_UPLOAD_MB, default 20MB), and file readability/corruption before queueing.
     
     - Invalid files are REJECTED, recorded in `UploadLog`, and barred from queueing.
     - Valid files are saved, assigned `QUEUED` status, recorded in `UploadLog`, and queued for processing.
@@ -101,21 +121,14 @@ async def upload_documents(
         file.file.seek(0, 2)
         size = file.file.tell()
         file.file.seek(0)
-        if size > 10 * 1024 * 1024:
-            raise HTTPException(status_code=413, detail=f"File {file.filename} exceeds 10MB limit")
+        if size > settings.max_upload_bytes:
+            raise HTTPException(status_code=413, detail=f"File {file.filename} exceeds {settings.MAX_UPLOAD_MB}MB limit")
             
         try:
             actor_id = request.state.user.id
             doc = await upload_service.process_single_upload(db, file, actor_id, client_ip)
             
-            from app.tasks.document_tasks import process_document_task
-            correlation_id = getattr(request.state, "correlation_id", None)
-            background_tasks.add_task(
-                process_document_task.delay,
-                doc.document_id,
-                str(actor_id),
-                correlation_id
-            )
+            _queue_processing(db, doc, actor_id, getattr(request.state, "correlation_id", None), background_tasks)
             
             accepted_item = DocumentUploadItem(
                 document_id=doc.document_id,
@@ -144,11 +157,11 @@ async def upload_documents(
         file.file.seek(0, 2)
         size = file.file.tell()
         file.file.seek(0)
-        if size > 10 * 1024 * 1024:
+        if size > settings.max_upload_bytes:
             rejected_items.append(
                 RejectedUploadItem(
                     filename=file.filename or "unknown",
-                    reason="File exceeds 10MB limit",
+                    reason=f"File exceeds {settings.MAX_UPLOAD_MB}MB limit",
                     status="REJECTED"
                 )
             )
@@ -158,14 +171,7 @@ async def upload_documents(
             actor_id = request.state.user.id
             doc = await upload_service.process_single_upload(db, file, actor_id, client_ip)
             
-            from app.tasks.document_tasks import process_document_task
-            correlation_id = getattr(request.state, "correlation_id", None)
-            background_tasks.add_task(
-                process_document_task.delay,
-                doc.document_id,
-                str(actor_id),
-                correlation_id
-            )
+            _queue_processing(db, doc, actor_id, getattr(request.state, "correlation_id", None), background_tasks)
             
             accepted_items.append(
                 DocumentUploadItem(
@@ -241,33 +247,38 @@ async def get_document_file(document_id: str, request: Request, db: Session = De
 @router.get("", response_model=List[DocumentResponse])
 async def list_documents(
     request: Request,
-    skip: int = 0,
-    limit: int = 100,
+    response: Response,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     needs_review: Optional[bool] = None,
     document_type: Optional[str] = None,
     db: Session = Depends(get_db)
 ):
     """
     GET /api/v1/documents
-    
-    Retrieve all uploaded patient documents with document ID, file path, file type, and pipeline status.
+
+    Paginated list of the documents the caller may see (newest first). The total number of
+    matching documents is returned in the ``X-Total-Count`` header.
     """
-    # TODO: optimize db level skip/limit instead of all()
-    docs = upload_service.get_all_documents(db, needs_review=needs_review, document_type=document_type)
-    
-    # Filter documents based on AuthorizationService
+    from sqlalchemy import or_
+    from app.models.document import Document
+
+    query = upload_service.documents_query(db, needs_review=needs_review, document_type=document_type)
+
+    # Record-level scoping in SQL (same rules as AuthorizationService.assert_can_access_document).
     user = request.state.user
-    filtered_docs = []
-    for doc in docs:
-        try:
-            AuthorizationService.assert_can_access_document(db, user, doc.document_id, Operation.READ)
-            filtered_docs.append(doc)
-        except HTTPException:
-            pass
-            
-    # Apply pagination on filtered docs
-    filtered_docs = filtered_docs[skip:skip+limit]
-            
+    if not AuthorizationService._has_global_access(user, ResourceType.DOCUMENT, Operation.READ):
+        patient_filter = AuthorizationService.get_patient_access_filter(user, Document.patient_id)
+        role = getattr(getattr(user, "role", None), "value", getattr(user, "role", None))
+        if role in ("doctor", "nurse"):
+            # Unlinked documents are visible to clinical staff so they can be reviewed/linked.
+            query = query.filter(or_(patient_filter, Document.patient_id.is_(None)))
+        else:
+            query = query.filter(patient_filter)
+
+    response.headers["X-Total-Count"] = str(query.count())
+    docs = query.offset(skip).limit(limit).all()
+
     return [
         DocumentResponse(
             document_id=doc.document_id,
@@ -282,7 +293,7 @@ async def list_documents(
             classification_confidence=doc.classification_confidence,
             needs_manual_review=doc.needs_manual_review
         )
-        for doc in filtered_docs
+        for doc in docs
     ]
 
 @router.get("/{document_id}", response_model=DocumentResponse)
@@ -364,10 +375,11 @@ async def delete_document(document_id: str, request: Request, db: Session = Depe
     """
     DELETE /api/v1/documents/{document_id}
 
-    Delete a specific document by UUID, removing the database record and associated files.
+    Soft-delete a document. It disappears from every list, patient view, report and RAG
+    answer; the source file, raw extraction, correction history and audit trail are kept.
     """
     AuthorizationService.assert_can_access_document(db, request.state.user, document_id, Operation.DELETE)
-    deleted = upload_service.delete_document(db, document_id)
+    deleted = upload_service.delete_document(db, document_id, actor_user_id=request.state.user.id)
     if not deleted:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -380,11 +392,11 @@ async def delete_all_documents(request: Request, db: Session = Depends(get_db)):
     """
     DELETE /api/v1/documents
 
-    Delete all documents, removing database records and associated files.
+    Soft-delete all documents (admin only). Same retention semantics as single delete.
     """
     if not AuthorizationService._has_global_access(request.state.user, ResourceType.DOCUMENT, Operation.DELETE):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only global admins can delete all documents.")
-    count = upload_service.delete_all_documents(db)
+    count = upload_service.delete_all_documents(db, actor_user_id=request.state.user.id)
     return {"message": f"Deleted {count} document(s) successfully.", "count": count}
 
 @router.post("/{document_id}/link-patient", status_code=status.HTTP_200_OK)
@@ -432,7 +444,21 @@ async def link_patient(
             sex=request.sex
         )
         db.add(new_patient)
-        db.commit()
+
+        # The creator is granted access to the patient they just registered. This is staged
+        # in the same transaction as the link below: if anything fails, nothing is committed
+        # (no orphan patient, no dangling grant).
+        from app.models.user import User as DBUser
+        db_user = db.query(DBUser).filter(DBUser.id == http_request.state.user.id).first()
+        if db_user:
+            current_access = db_user.patient_access or []
+            if patient_id not in current_access:
+                db_user.patient_access = current_access + [patient_id]
+
+        if hasattr(http_request.state.user, "patient_access"):
+            http_request.state.user.patient_access = (http_request.state.user.patient_access or []) + [patient_id]
+        db.flush()  # make the new patient visible to later queries in this transaction
+
     else:
         if not request.patient_id:
             raise HTTPException(
@@ -518,17 +544,12 @@ async def link_patient(
     from app.tasks.rag_tasks import index_document_task
     correlation_id = getattr(http_request.state, "correlation_id", None)
     
-    # index_document_task is actually a celery task from routing_tasks.py, wait, no, it's rag_tasks.py 
-    # Let me check if index_document_task in rag_tasks.py is a celery task.
-    # Ah, I'll assume it might not be a celery task yet, wait! The prompt says 
-    # "Replace heavy OCR/extraction/background processing that currently relies on FastAPI BackgroundTasks with a durable Redis + Celery workflow"
-    # Is index_document_task a celery task? Let me verify first... wait, I can just enqueue it if I know it is. I'll use .delay() if it's decorated with @celery_app.task.
-    # I'll just change it to use celery `.delay()`
-    background_tasks.add_task(
-        index_document_task.delay,
+    enqueue(
+        index_document_task,
         doc.document_id,
         correlation_id,
-        str(http_request.state.user.id)
+        str(http_request.state.user.id),
+        background_tasks=background_tasks,
     )
     
     return {"message": f"Document '{document_id}' linked to patient '{patient_id}' successfully.", "patient_id": patient_id}

@@ -16,6 +16,10 @@ class PendingReviewResponse(BaseModel):
     reviewer_id: Optional[str] = None
     reviewed_at: Optional[datetime] = None
     created_at: datetime
+    claimed_by: Optional[str] = None
+    claimed_at: Optional[datetime] = None
+    version: int = 1
+    document_filename: Optional[str] = None
 
 
 class PendingReviewListResponse(BaseModel):

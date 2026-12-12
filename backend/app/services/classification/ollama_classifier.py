@@ -10,8 +10,8 @@ from app.services.classification.base import DocumentClassifier, ClassificationR
 from app.utils.json_parser import clean_and_parse_json
 
 class OllamaClassifier(DocumentClassifier):
-    def __init__(self, host: str = "http://localhost:11434", model: str = None):
-        self.host = host
+    def __init__(self, host: str = None, model: str = None):
+        self.host = (host or settings.OLLAMA_HOST).rstrip("/")
         self.model = model or settings.OLLAMA_MODEL
 
     def classify(self, text: str) -> ClassificationResult:

@@ -3,6 +3,7 @@ from datetime import datetime
 from sqlalchemy import String, Text, ForeignKey, TypeDecorator, DateTime
 from sqlalchemy.orm import Mapped, mapped_column
 from app.database import Base
+from app.db.types import UserRef
 
 
 class GUID(TypeDecorator):
@@ -30,7 +31,7 @@ class Note(Base):
 
     id:             Mapped[uuid.UUID]  = mapped_column(GUID, primary_key=True, default=uuid.uuid4)
     patient_id:     Mapped[uuid.UUID]  = mapped_column(GUID, ForeignKey("patients.patient_id", ondelete="CASCADE"), nullable=False)
-    author_id:      Mapped[uuid.UUID]  = mapped_column(GUID, ForeignKey("users.id"), nullable=False)
+    author_id:      Mapped[uuid.UUID]  = mapped_column(UserRef, ForeignKey("users.id"), nullable=False)
     author_role:    Mapped[str]        = mapped_column(String(64), nullable=False)
     complaint_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
     content:        Mapped[str]        = mapped_column(Text, nullable=False)

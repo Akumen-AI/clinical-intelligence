@@ -46,13 +46,7 @@ def ingest_policy_documents(
     embedder = get_embedding_provider()
     
     try:
-        # We delete all existing policy chunks to rebuild the index
-        # We can simulate a wipe by deleting with an empty filter, but our FAISS implementation
-        # only deletes matching filters. To wipe all, we clear the list.
-        # But for safety, we just re-initialize the store's policy scope.
-        vector_store.chunks_store[RetrievalScope.POLICY] = []
-        vector_store._rebuild_index(RetrievalScope.POLICY)
-        
+        # Full rebuild: the policy scope is replaced atomically at the end.
         chunks_to_add = []
         for path in files:
             text = path.read_text(encoding="utf-8")
@@ -70,9 +64,9 @@ def ingest_policy_documents(
                     ))
                     count += 1
                     
-        if chunks_to_add:
-            vector_store.add_chunks(RetrievalScope.POLICY, chunks_to_add)
-            
+        vector_store.replace_scope(RetrievalScope.POLICY, chunks_to_add)
+
+
         return count
     except Exception as e:
         logger.info(f"Error during ingestion: {e}")

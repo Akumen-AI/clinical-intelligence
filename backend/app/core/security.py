@@ -1,4 +1,3 @@
-import os
 import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional
@@ -12,16 +11,21 @@ from app.database import get_db
 
 from passlib.context import CryptContext
 
-SECRET_KEY = os.getenv("SECRET_KEY", "")
+from app.config import settings
+
+DEV_SECRET = "clinical_platform_secret_key_for_jwt_auth_2026"
+SECRET_KEY = settings.SECRET_KEY
 if not SECRET_KEY:
-    if os.getenv("DEV_MODE", "").lower() == "true":
-        SECRET_KEY = "clinical_platform_secret_key_for_jwt_auth_2026"
+    if settings.DEV_MODE:
+        SECRET_KEY = DEV_SECRET
     else:
         raise ValueError("SECRET_KEY environment variable must be set unless DEV_MODE=true")
+elif SECRET_KEY == DEV_SECRET and not settings.DEV_MODE:
+    raise ValueError("Development fallback secret cannot be used in production mode")
 
 ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24
-REFRESH_TOKEN_EXPIRE_DAYS = 7
+ACCESS_TOKEN_EXPIRE_MINUTES = settings.ACCESS_TOKEN_EXPIRE_MINUTES
+REFRESH_TOKEN_EXPIRE_DAYS = settings.REFRESH_TOKEN_EXPIRE_DAYS
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
@@ -34,10 +38,11 @@ security_scheme = HTTPBearer(auto_error=False)
 
 class User(BaseModel):
     id: uuid.UUID
-    role: Optional[UserRole] = UserRole.NURSE
-    email: Optional[str] = "reviewer@clinic.org"
+    role: UserRole
+    email: str
     patient_access: list[str] = []
     department_access: list[str] = []
+    is_active: bool = True
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -> str:
     to_encode = data.copy()
@@ -84,7 +89,7 @@ async def get_current_user(
             )
         reviewer_id = uuid.UUID(user_id_str)
         db_user = db.query(DBUser).filter(DBUser.id == reviewer_id).first()
-        if not db_user:
+        if not db_user or not getattr(db_user, 'is_active', True):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="User not found or disabled",
@@ -94,7 +99,8 @@ async def get_current_user(
             role=db_user.role,
             email=db_user.email,
             patient_access=db_user.patient_access,
-            department_access=db_user.department_access
+            department_access=db_user.department_access,
+            is_active=getattr(db_user, 'is_active', True)
         )
     except (JWTError, ValueError):
         raise HTTPException(

@@ -40,6 +40,7 @@ os.environ["VECLIB_MAXIMUM_THREADS"] = "1"
 os.environ["NUMEXPR_NUM_THREADS"] = "1"
 
 # Resolve backend root directory once
+from app.utils.paths import resolve_storage_path
 _BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Timeout for OCR subprocess (seconds).
@@ -344,7 +345,7 @@ def extract_text_from_pdf(filepath: str) -> str:
     Falls back to OCR-based extraction if no embedded text is found
     or if the embedded text fails the quality gate.
     """
-    abs_path = os.path.abspath(os.path.join(_BACKEND_DIR, filepath))
+    abs_path = resolve_storage_path(filepath)
     doc = fitz.open(abs_path)
     text_parts = []
 
@@ -372,7 +373,7 @@ def extract_text_from_image(filepath: str) -> str:
     """
     Extract text from an image file using PaddleOCR (in subprocess).
     """
-    abs_path = os.path.abspath(os.path.join(_BACKEND_DIR, filepath))
+    abs_path = resolve_storage_path(filepath)
     return _extract_text_with_paddle(abs_path)
 
 
@@ -620,7 +621,7 @@ def extract_text_with_confidence(
         if "/" in actual_type:
             actual_type = actual_type.split("/")[-1]
 
-    abs_path = os.path.abspath(os.path.join(_BACKEND_DIR, filepath))
+    abs_path = resolve_storage_path(filepath)
 
     if actual_type == "pdf":
         # Try embedded text first (fast, no OCR needed, no scores)

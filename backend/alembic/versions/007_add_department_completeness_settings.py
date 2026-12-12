@@ -19,9 +19,10 @@ depends_on = None
 def upgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name == 'postgresql':
-        dept_id_col = sa.Column('id', postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text('gen_random_uuid()'))
-        setting_id_col = sa.Column('id', postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text('gen_random_uuid()'))
-        setting_dept_id_col = sa.Column('department_id', postgresql.UUID(as_uuid=True), sa.ForeignKey('departments.id', ondelete='CASCADE'), nullable=False, unique=True)
+        # String(36) ids match the models' GUID type; only users.id references are UUID.
+        dept_id_col = sa.Column('id', sa.String(length=36), primary_key=True)
+        setting_id_col = sa.Column('id', sa.String(length=36), primary_key=True)
+        setting_dept_id_col = sa.Column('department_id', sa.String(length=36), sa.ForeignKey('departments.id', ondelete='CASCADE'), nullable=False, unique=True)
         setting_user_id_col = sa.Column('updated_by', postgresql.UUID(as_uuid=True), sa.ForeignKey('users.id'), nullable=True)
     else:
         dept_id_col = sa.Column('id', sa.String(length=36), primary_key=True)

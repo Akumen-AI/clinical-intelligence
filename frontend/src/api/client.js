@@ -1,50 +1,61 @@
 import axios from 'axios';
 
-// Use the same origin in development and when FastAPI serves the built UI.
-// A full URL can still be supplied for deployments with a separate API host.
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+// Same-origin by default (Vite dev proxy, nginx, or FastAPI serving the build).
+// A full URL can be supplied for deployments with a separate API host.
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
+// Router base path ("/" for nginx, "/ui/" when FastAPI serves the build).
+export const APP_BASE = import.meta.env.BASE_URL || '/';
+
+export const loginPath = () => `${APP_BASE.replace(/\/$/, '')}/login`;
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
   headers: {
-    'Accept': 'application/json',
+    Accept: 'application/json',
   },
 });
 
-// Request interceptor (no longer needs to attach token manually)
-apiClient.interceptors.request.use((config) => {
-  return config;
-}, (error) => {
-  return Promise.reject(error);
-});
+// Refresh tokens are single-use (rotation + reuse detection on the server). If several
+// requests hit 401 at once they must share ONE refresh call: a second concurrent refresh
+// would present an already-rotated token, which the server treats as theft and revokes
+// the whole session.
+let refreshInFlight = null;
 
-// Response interceptor to handle 401 Unauthorized errors and token refresh
-apiClient.interceptors.response.use(
-  (response) => response,
-  async (error) => {
-    const originalRequest = error.config;
-    
-    // Prevent infinite loops if refresh itself fails
-    if (error.response && error.response.status === 401 && !originalRequest._retry && !originalRequest.url.includes('/auth/refresh') && !originalRequest.url.includes('/auth/login')) {
-      originalRequest._retry = true;
-      
-      try {
-        // Call the cookie-based refresh endpoint
-        await axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true });
-        
-        // Retry the original request
-        return apiClient(originalRequest);
-      } catch (refreshError) {
-        // Refresh failed, redirect to login
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login';
-        }
-        return Promise.reject(refreshError);
-      }
-    }
-    return Promise.reject(error);
+export const refreshSession = () => {
+  if (!refreshInFlight) {
+    refreshInFlight = axios
+      .post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true })
+      .finally(() => {
+        refreshInFlight = null;
+      });
   }
-);
+  return refreshInFlight;
+};
+
+const isAuthEndpoint = (url = '') =>
+  url.includes('/auth/refresh') || url.includes('/auth/login') || url.includes('/auth/logout');
+
+export const handleResponseError = async (error, client = apiClient) => {
+  const originalRequest = error.config || {};
+  const status = error.response?.status;
+
+  if (status === 401 && !originalRequest._retry && !isAuthEndpoint(originalRequest.url)) {
+    originalRequest._retry = true;
+    try {
+      await refreshSession();
+      return client(originalRequest);
+    } catch (refreshError) {
+      if (!window.location.pathname.endsWith('/login')) {
+        window.location.assign(loginPath());
+      }
+      return Promise.reject(refreshError);
+    }
+  }
+  return Promise.reject(error);
+};
+
+apiClient.interceptors.response.use((response) => response, (error) => handleResponseError(error));
 
 export default apiClient;

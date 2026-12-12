@@ -1,23 +1,30 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// https://vitejs.dev/config/
+// VITE_BASE controls where the built SPA is served from:
+//   "/ui/" (default build) → served by FastAPI at /ui/* (backend/app/static)
+//   "/"                    → served by nginx at the site root (Docker image)
+// The router basename is derived from it (import.meta.env.BASE_URL).
+const backend = 'http://localhost:8000'
+
 export default defineConfig(({ command }) => ({
-  base: command === 'build' ? '/static/' : '/',
+  base: process.env.VITE_BASE || (command === 'build' ? '/ui/' : '/'),
   plugins: [react()],
   build: {
-    outDir: '../backend/app/static',
+    outDir: process.env.VITE_OUT_DIR || '../backend/app/static',
     emptyOutDir: true,
   },
   server: {
     port: 5173,
     proxy: {
-      '/api': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
-        secure: false,
-      }
-    }
-  }
+      '/api': { target: backend, changeOrigin: true, secure: false },
+      '/docs': { target: backend, changeOrigin: true },
+      '/openapi.json': { target: backend, changeOrigin: true },
+    },
+  },
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    setupFiles: ['./src/test/setup.js'],
+  },
 }))
-

@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types';
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
-import { RBAC_MATRIX } from './Sidebar';
+import { useAuth } from '../contexts/useAuth';
+import { RBAC_MATRIX } from '../utils/rbac';
 
 export const RoleProtectedRoute = ({ children, routeKey, routeKeys }) => {
   const { user, isLoading } = useAuth();

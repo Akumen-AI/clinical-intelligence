@@ -11,7 +11,7 @@ from app.schemas.patient import PatientCreate, PatientUpdate, PatientResponse, P
 from app.core.security import User
 from app.models.user import UserRole
 from app.core.authorization import AuthorizationService, Operation, ResourceType
-from fastapi import Request
+from fastapi import Query, Request, Response
 from app.services.context_panel_service import ContextPanelService
 
 router = APIRouter(
@@ -105,12 +105,16 @@ def get_patient_records(
 @router.get("", response_model=List[PatientResponse])
 def list_patients(
     http_request: Request,
+    response: Response,
     search: Optional[str] = None,
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db)
 ):
-    """List all patients with optional search by name or MRN."""
+    """List the patients the caller may see, with optional search by name or MRN.
+
+    The total number of matches is returned in the ``X-Total-Count`` header.
+    """
     query = db.query(Patient)
     if search:
         search_term = f"%{search}%"
@@ -122,18 +126,13 @@ def list_patients(
         )
         
     current_user = http_request.state.user
-    user_role = getattr(current_user, "role", None)
     
-    if AuthorizationService._has_global_access(current_user, ResourceType.PATIENT, Operation.READ):
-        # Global access gets all patients matching query
-        pass
-    elif user_role in (UserRole.DOCTOR, UserRole.NURSE, "doctor", "nurse"):
-        access_list = getattr(current_user, "patient_access", []) or []
-        query = query.filter(Patient.patient_id.in_(access_list))
-    else:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Role is not authorized to list patient records.")
+    patient_filter = AuthorizationService.get_patient_access_filter(current_user, Patient.patient_id)
+    if patient_filter is not None:
+        query = query.filter(patient_filter)
         
-    return query.offset(skip).limit(limit).all()
+    response.headers["X-Total-Count"] = str(query.count())
+    return query.order_by(Patient.name.asc()).offset(skip).limit(limit).all()
 
 
 @router.get("/{patient_id}", response_model=PatientResponse)

@@ -8,8 +8,9 @@ from app.services.extraction.rule_based_extractor import RuleBasedFieldExtractor
 from app.services.extraction.ollama_extractor import OllamaFieldExtractor
 
 
-def _is_ollama_available(host: str = "http://localhost:11434") -> bool:
+def _is_ollama_available(host: str = None) -> bool:
     """Check if Ollama is running and reachable."""
+    host = (host or settings.OLLAMA_HOST).rstrip("/")
     try:
         resp = requests.get(f"{host}/api/tags", timeout=3)
         return resp.status_code == 200

@@ -15,7 +15,9 @@ from app.utils.validators import FileValidationError
 from app.services.storage_provider import LocalStorageProvider
 
 ALLOWED_EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "tiff"}
-UPLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "uploads")
+from app.config import settings
+
+UPLOAD_DIR = settings.UPLOAD_DIR
 storage_provider = LocalStorageProvider(UPLOAD_DIR)
 
 
@@ -90,7 +92,8 @@ async def process_single_upload(
             filename=file.filename or "unknown",
             reason=e.message,
             client_ip=client_ip,
-            http_status=e.status_code
+            http_status=e.status_code,
+            actor_user_id=actor_user_id
         )
         raise e
 
@@ -115,154 +118,137 @@ async def process_single_upload(
     
     return doc
 
-def get_all_documents(db: Session, needs_review: Optional[bool] = None, document_type: Optional[str] = None) -> List[Document]:
+def documents_query(db: Session, needs_review: Optional[bool] = None, document_type: Optional[str] = None):
+    """Base query for active (non-deleted) documents, newest first."""
     query = db.query(Document)
     if needs_review is not None:
         query = query.filter(Document.needs_manual_review == needs_review)
     if document_type:
         query = query.filter(Document.document_type == document_type)
-    return query.order_by(Document.uploaded_at.desc()).all()
+    return query.order_by(Document.uploaded_at.desc())
 
-def get_document_by_id(db: Session, document_id: str) -> Optional[Document]:
-    return db.query(Document).filter(Document.document_id == document_id).first()
 
-def delete_document(db: Session, document_id: str) -> bool:
-    """Delete a document record and all its associated files from disk."""
+def get_all_documents(db: Session, needs_review: Optional[bool] = None, document_type: Optional[str] = None) -> List[Document]:
+    return documents_query(db, needs_review=needs_review, document_type=document_type).all()
+
+def get_document_by_id(db: Session, document_id: str, include_deleted: bool = False) -> Optional[Document]:
+    query = db.query(Document)
+    if include_deleted:
+        query = query.execution_options(include_deleted=True)
+    return query.filter(Document.document_id == document_id).first()
+
+
+def _withdraw_derived_records(db: Session, document_ids: List[str]) -> dict:
+    """Remove the *derived, reconstructible* rows produced from these documents.
+
+    Withdrawn (so the document no longer contributes to any patient view, report or RAG
+    answer): normalized clinical entities, canonical records, visits, pending reviews,
+    patient RAG chunks (DB + FAISS).
+
+    Retained for records retention / provenance: the Document row (soft-deleted), the
+    original and processed files, ExtractedField, ExtractionRun, LayoutRegion,
+    CorrectionLog, UploadLog and the audit log.
+    """
+    from app.models.extracted_field import ExtractedField
+    from app.models.pending_review import PendingReview
+    from app.models.canonical_patient_record import CanonicalPatientRecord
+    from app.models.clinical_entities import Medication, Diagnosis, LabResult, Vital, Procedure, Allergy
+    from app.models.visit import Visit
+    from app.models.rag_chunk import PatientRAGChunk
+    from app.providers.rag import get_vector_store, RetrievalScope
+
+    counts = {}
+    if not document_ids:
+        return counts
+
+    field_ids = [
+        fid for (fid,) in db.query(ExtractedField.field_id).filter(ExtractedField.document_id.in_(document_ids)).all()
+    ]
+    if field_ids:
+        for model in (Medication, Diagnosis, LabResult, Vital, Procedure, Allergy):
+            counts[model.__tablename__] = (
+                db.query(model).filter(model.source_field_id.in_(field_ids)).delete(synchronize_session=False)
+            )
+
+    counts["canonical_patient_records"] = db.query(CanonicalPatientRecord).filter(
+        CanonicalPatientRecord.document_id.in_(document_ids)).delete(synchronize_session=False)
+    counts["pending_review"] = db.query(PendingReview).filter(
+        PendingReview.document_id.in_(document_ids)).delete(synchronize_session=False)
+    counts["visits"] = db.query(Visit).filter(
+        Visit.document_id.in_(document_ids)).delete(synchronize_session=False)
+    counts["patient_rag_chunks"] = db.query(PatientRAGChunk).filter(
+        PatientRAGChunk.source_document_id.in_(document_ids)).delete(synchronize_session=False)
+
+    vector_store = get_vector_store()
+    for document_id in document_ids:
+        vector_store.delete_chunks(RetrievalScope.PATIENT, filters={"source_document_id": document_id})
+    return counts
+
+
+def delete_document(db: Session, document_id: str, actor_user_id: Optional[uuid.UUID] = None) -> bool:
+    """Soft-delete a document (retention-safe). Returns False if it does not exist."""
+    from datetime import datetime, timezone
+    from app.services import audit_service
+
     doc = get_document_by_id(db, document_id)
     if not doc:
         return False
 
-    backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-    # Remove raw file
-    if doc.raw_uri:
-        filename = os.path.basename(doc.raw_uri)
-        try:
-            storage_provider.delete(filename)
-        except Exception as e:
-            logger.info(f"[Delete Document] Failed to remove raw file {filename}: {e}")
-
-    # Remove processed file
-    if doc.processed_uri:
-        filename = os.path.basename(doc.processed_uri)
-        try:
-            storage_provider.delete(filename)
-        except Exception as e:
-            logger.info(f"[Delete Document] Failed to remove processed file {filename}: {e}")
-
-    # Clean up any other files in UPLOAD_DIR associated with this document_id
-    if os.path.exists(UPLOAD_DIR):
-        for filename in os.listdir(UPLOAD_DIR):
-            if filename == ".gitkeep":
-                continue
-            if document_id in filename:
-                full_path = os.path.join(UPLOAD_DIR, filename)
-                if os.path.isfile(full_path):
-                    try:
-                        os.remove(full_path)
-                    except Exception as e:
-                        logger.info(f"[Delete Document] Failed to remove associated file {full_path}: {e}")
-
-    # Manually cascade delete associated database records
     try:
-        from app.models.extracted_field import ExtractedField
-        from app.models.pending_review import PendingReview
-        from app.models.canonical_patient_record import CanonicalPatientRecord
-        from app.models.clinical_entities import Medication, Diagnosis, LabResult, Vital, Procedure
-        from app.models.visit import Visit
-        from app.models.rag_chunk import PatientRAGChunk
-        from app.models.upload_log import UploadLog
-        from app.models.correction_log import CorrectionLog
-        from app.models.layout_region import LayoutRegion
+        withdrawn = _withdraw_derived_records(db, [document_id])
+        doc.deleted_at = datetime.now(timezone.utc)
+        doc.deleted_by = str(actor_user_id) if actor_user_id else None
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.error("document.delete_failed", document_id=document_id, exc_info=True)
+        raise
 
-        # Delete clinical entities linked to extracted fields
-        field_ids = [fid[0] for fid in db.query(ExtractedField.field_id).filter(ExtractedField.document_id == document_id).all()]
-        if field_ids:
-            db.query(Medication).filter(Medication.source_field_id.in_(field_ids)).delete(synchronize_session=False)
-            db.query(Diagnosis).filter(Diagnosis.source_field_id.in_(field_ids)).delete(synchronize_session=False)
-            db.query(LabResult).filter(LabResult.source_field_id.in_(field_ids)).delete(synchronize_session=False)
-            db.query(Vital).filter(Vital.source_field_id.in_(field_ids)).delete(synchronize_session=False)
-            db.query(Procedure).filter(Procedure.source_field_id.in_(field_ids)).delete(synchronize_session=False)
-
-        # Delete canonical records, pending reviews, layout regions, correction logs
-        db.query(CanonicalPatientRecord).filter(CanonicalPatientRecord.document_id == document_id).delete(synchronize_session=False)
-        db.query(PendingReview).filter(PendingReview.document_id == document_id).delete(synchronize_session=False)
-        db.query(ExtractedField).filter(ExtractedField.document_id == document_id).delete(synchronize_session=False)
-        db.query(Visit).filter(Visit.document_id == document_id).delete(synchronize_session=False)
-        db.query(PatientRAGChunk).filter(PatientRAGChunk.source_document_id == document_id).delete(synchronize_session=False)
-        db.query(CorrectionLog).filter(CorrectionLog.document_id == document_id).delete(synchronize_session=False)
-        db.query(LayoutRegion).filter(LayoutRegion.document_id == document_id).delete(synchronize_session=False)
-        if doc.filename:
-            db.query(UploadLog).filter(UploadLog.filename == doc.filename).delete(synchronize_session=False)
-    except Exception as e:
-        logger.info(f"[Delete Document] Failed to cascade delete related records: {e}")
-
-    db.delete(doc)
-    db.commit()
+    if actor_user_id:
+        audit_service.write_entry(
+            db=db,
+            actor_user_id=actor_user_id,
+            action_type="document_deleted",
+            target_entity=f"document:{document_id}",
+            patient_id=doc.patient_id,
+            rationale="Document soft-deleted; source file and provenance retained",
+            outcome="success",
+            context={"withdrawn": withdrawn},
+        )
     return True
 
-def delete_all_documents(db: Session) -> int:
-    """Delete all document records and clean up all files in the uploads folder (preserving .gitkeep). Returns count deleted."""
+
+def delete_all_documents(db: Session, actor_user_id: Optional[uuid.UUID] = None) -> int:
+    """Soft-delete every active document (admin "clear all"). Returns the count."""
+    from datetime import datetime, timezone
+    from app.services import audit_service
+
     docs = db.query(Document).all()
-    count = len(docs)
-    backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    if not docs:
+        return 0
+    document_ids = [d.document_id for d in docs]
+    now = datetime.now(timezone.utc)
 
-    for doc in docs:
-        if doc.raw_uri:
-            filename = os.path.basename(doc.raw_uri)
-            try:
-                storage_provider.delete(filename)
-            except Exception as e:
-                logger.info(f"[Delete All Documents] Failed to remove raw file {filename}: {e}")
-        if doc.processed_uri:
-            filename = os.path.basename(doc.processed_uri)
-            try:
-                storage_provider.delete(filename)
-            except Exception as e:
-                logger.info(f"[Delete All Documents] Failed to remove processed file {filename}: {e}")
-
-    # Clean up any remaining files in UPLOAD_DIR (preserving .gitkeep)
-    if os.path.exists(UPLOAD_DIR):
-        for filename in os.listdir(UPLOAD_DIR):
-            if filename == ".gitkeep":
-                continue
-            full_path = os.path.join(UPLOAD_DIR, filename)
-            if os.path.isfile(full_path):
-                try:
-                    os.remove(full_path)
-                except Exception as e:
-                    logger.info(f"[Delete All Documents] Failed to remove orphaned file {full_path}: {e}")
-
-    # Cascade delete all related database records
     try:
-        from app.models.extracted_field import ExtractedField
-        from app.models.pending_review import PendingReview
-        from app.models.canonical_patient_record import CanonicalPatientRecord
-        from app.models.clinical_entities import Medication, Diagnosis, LabResult, Vital, Procedure
-        from app.models.visit import Visit
-        from app.models.rag_chunk import PatientRAGChunk
-        from app.models.upload_log import UploadLog
-        from app.models.correction_log import CorrectionLog
-        from app.models.layout_region import LayoutRegion
+        withdrawn = _withdraw_derived_records(db, document_ids)
+        for doc in docs:
+            doc.deleted_at = now
+            doc.deleted_by = str(actor_user_id) if actor_user_id else None
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.error("document.delete_all_failed", exc_info=True)
+        raise
 
-        db.query(Medication).delete()
-        db.query(Diagnosis).delete()
-        db.query(LabResult).delete()
-        db.query(Vital).delete()
-        db.query(Procedure).delete()
-        db.query(CanonicalPatientRecord).delete()
-        db.query(PendingReview).delete()
-        db.query(ExtractedField).delete()
-        db.query(Visit).delete()
-        db.query(PatientRAGChunk).delete()
-        db.query(CorrectionLog).delete()
-        db.query(LayoutRegion).delete()
-        db.query(UploadLog).delete()
-    except Exception as e:
-        logger.info(f"[Delete All Documents] Failed to cascade delete related records: {e}")
-
-    db.query(Document).delete()
-    db.commit()
-    return count
-
-
+    if actor_user_id:
+        audit_service.write_entry(
+            db=db,
+            actor_user_id=actor_user_id,
+            action_type="documents_deleted_all",
+            target_entity="document:*",
+            patient_id=None,
+            rationale=f"Soft-deleted {len(document_ids)} document(s); files and provenance retained",
+            outcome="success",
+            context={"count": len(document_ids), "withdrawn": withdrawn},
+        )
+    return len(document_ids)

@@ -104,7 +104,7 @@ export default function PatientQAPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [resetConversation]);
 
   const handleLoadPatient = (e) => {
     e.preventDefault();

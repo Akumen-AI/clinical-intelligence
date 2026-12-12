@@ -218,8 +218,13 @@ Retrieved Snippets:
 Question: {question}
 """
 
-    # We use our LLM Provider, expecting JSON back.
-    llm_response = llm.generate(prompt, context=history_turns)
+    # We use our LLM Provider, expecting JSON back. If the model is unreachable we fall
+    # through to the "no grounded answer" path rather than failing the request.
+    try:
+        llm_response = llm.generate(prompt, context=history_turns) or ""
+    except Exception as e:
+        logger.error(f"[RAG] LLM generation failed: {e}")
+        llm_response = ""
     
     # Strip markdown codeblocks if LLM adds them
     llm_response = llm_response.strip()

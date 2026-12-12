@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import { 
    
   FileCheck, 
@@ -22,6 +22,11 @@ import FileUploader from '../components/FileUploader';
 import ExtractedFieldsModal from '../components/ExtractedFieldsModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { fetchDocuments, fetchDocumentStatus, deleteDocument, deleteAllDocuments, fetchUploadLogs, getWatchedFolderConfig, updateWatchedFolderConfig, fetchHealth, API_BASE_URL } from '../api';
+import { isTerminalStatus, nextPollDelay, POLL, statusLabel } from '../utils/documentStatus';
+import useLatest from '../utils/useLatest';
+
+// Upload logs are an audit record: only these roles may read them (matches the API).
+const UPLOAD_LOG_ROLES = new Set(['hospital_admin', 'compliance']);
 
 export default function UploadPage() {
   const navigate = useNavigate();
@@ -39,6 +44,7 @@ export default function UploadPage() {
   const [filterDocType, setFilterDocType] = useState('');
 
   const { user } = useAuth();
+  const canSeeUploadLogs = UPLOAD_LOG_ROLES.has((user?.role || '').toLowerCase());
   const [watchFolderPath, setWatchFolderPath] = useState('');
   const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [toastMsg, setToastMsg] = useState(null);
@@ -65,11 +71,13 @@ export default function UploadPage() {
         console.error('Failed to load documents:', err);
       }
 
-      try {
-        const logsData = await fetchUploadLogs();
-        setUploadLogs(logsData);
-      } catch (err) {
-        console.error('Failed to load upload logs:', err);
+      if (canSeeUploadLogs) {
+        try {
+          const logsData = await fetchUploadLogs();
+          setUploadLogs(logsData);
+        } catch (err) {
+          console.error('Failed to load upload logs:', err);
+        }
       }
     } finally {
       setIsLoading(false);
@@ -98,29 +106,31 @@ export default function UploadPage() {
     }
   };
 
+  const loadersRef = useLatest({ loadData, loadConfig, checkHealth });
+
   useEffect(() => {
-    loadData();
-    loadConfig();
-    checkHealth();
-    
+    const { loadData: load, loadConfig: config, checkHealth: health } = loadersRef.current;
+    load();
+    config();
+    health();
+
     // Poll health every 15 seconds
-    const healthInterval = setInterval(checkHealth, 15000);
+    const healthInterval = setInterval(() => loadersRef.current.checkHealth(), 15000);
     return () => clearInterval(healthInterval);
-  }, [filterNeedsReview, filterDocType, user]); // Re-fetch when filters change
+  }, [filterNeedsReview, filterDocType, user, loadersRef]); // Re-fetch when filters change
 
   const pollingRef = useRef({});
 
+  // Only documents still moving through the pipeline are polled. The effect is keyed on
+  // that set of IDs, so a status change on one document does not restart every poller.
+  const activePollKey = documents
+    .filter((doc) => !isTerminalStatus(doc.status))
+    .map((doc) => doc.document_id)
+    .sort()
+    .join(',');
+
   useEffect(() => {
-    const TERMINAL = new Set(['extracted', 'failed', 'verified', 'committed', 'unlinked', 'rejected', 'pending_review']);
-    const MIN_DELAY = 2000;
-    const MAX_DELAY = 4000;
-    const BACKOFF_FACTOR = 1.2;
-
-    const activeDocs = documents.filter(
-      (doc) => !TERMINAL.has((doc.status || '').toLowerCase())
-    );
-
-    const activeIds = new Set(activeDocs.map((d) => d.document_id));
+    const activeIds = new Set(activePollKey ? activePollKey.split(',') : []);
     for (const [docId, entry] of Object.entries(pollingRef.current)) {
       if (!activeIds.has(docId)) {
         clearTimeout(entry.timeoutId);
@@ -128,72 +138,53 @@ export default function UploadPage() {
       }
     }
 
-    for (const doc of activeDocs) {
-      if (pollingRef.current[doc.document_id]) continue;
-
-      const scheduleNext = (docId, delay) => {
-        const timeoutId = setTimeout(async () => {
-          if (document.visibilityState !== 'visible') {
-            pollingRef.current[docId] = { timeoutId: null, delay };
-            scheduleNext(docId, delay);
+    const scheduleNext = (docId, delay, attempt) => {
+      if (attempt >= POLL.maxAttempts) {
+        // Give up quietly; the row keeps its last known status and Refresh re-polls.
+        delete pollingRef.current[docId];
+        return;
+      }
+      const timeoutId = setTimeout(async () => {
+        if (document.visibilityState !== 'visible') {
+          scheduleNext(docId, delay, attempt);
+          return;
+        }
+        try {
+          const statusData = await fetchDocumentStatus(docId);
+          setDocuments((current) =>
+            current.map((item) => (item.document_id === docId ? { ...item, ...statusData } : item))
+          );
+          if (isTerminalStatus(statusData.status)) {
+            delete pollingRef.current[docId];
             return;
           }
-          try {
-            const statusData = await fetchDocumentStatus(docId);
-            setDocuments((current) =>
-              current.map((item) =>
-                item.document_id === docId ? { ...item, ...statusData } : item
-              )
-            );
-            if (TERMINAL.has((statusData.status || '').toLowerCase())) {
-              delete pollingRef.current[docId];
-              return;
-            }
-          } catch (err) {
-            console.error(`Failed to poll status for ${docId}:`, err);
+        } catch (err) {
+          console.error(`Failed to poll status for ${docId}:`, err);
+          if (err.response?.status === 404 || err.response?.status === 403) {
+            delete pollingRef.current[docId];
+            return;
           }
-          const nextDelay = Math.min(delay * BACKOFF_FACTOR, MAX_DELAY);
-          pollingRef.current[docId] = { timeoutId: null, delay: nextDelay };
-          scheduleNext(docId, nextDelay);
-        }, delay);
-        pollingRef.current[docId] = { timeoutId, delay };
-      };
-
-      scheduleNext(doc.document_id, MIN_DELAY);
-    }
-
-    return () => {
-      for (const entry of Object.values(pollingRef.current)) {
-        clearTimeout(entry.timeoutId);
-      }
-      pollingRef.current = {};
+        }
+        scheduleNext(docId, nextPollDelay(delay), attempt + 1);
+      }, delay);
+      pollingRef.current[docId] = { timeoutId };
     };
-  }, [documents.map(d => d.document_id + d.status).join(',')]);
 
-  const statusLabel = (status) => ({
-    queued: 'Queued',
-    new: 'Queued',
-    preprocessing: 'Preprocessing...',
-    preprocessed: 'Detecting layout...',
-    detecting_layout: 'Detecting layout...',
-    layout_detected: 'Classifying...',
-    classifying: 'Classifying...',
-    classified: 'Extracting text...',
-    extracting: 'Extracting text...',
-    extracted: 'Extracted',
-    failed: 'Failed',
-    verified: 'Verified',
-    committed: 'Committed',
-    unlinked: 'Unlinked',
-    rejected: 'Rejected',
-    pending_review: 'Pending Review'
-  }[(status || '').toLowerCase()] || status || 'Queued');
+    for (const docId of activeIds) {
+      if (!pollingRef.current[docId]) scheduleNext(docId, POLL.minDelayMs, 0);
+    }
+  }, [activePollKey]);
+
+  useEffect(() => () => {
+    for (const entry of Object.values(pollingRef.current)) clearTimeout(entry.timeoutId);
+    pollingRef.current = {};
+  }, []);
 
   const getStatusBadgeClass = (status) => {
     const s = (status || '').toUpperCase();
     if (s === 'QUEUED') return 'bg-amber-500/15 text-amber-500 border-amber-500/30';
     if (s === 'FAILED') return 'bg-error-container/15 text-error border-error/30';
-    if (s === 'EXTRACTED' || s === 'VERIFIED') return 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30';
+    if (s === 'EXTRACTED' || s === 'COMMITTED') return 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30';
     return 'bg-primary/15 text-primary border-primary/30';
   };
 
@@ -435,6 +426,7 @@ export default function UploadPage() {
           >
             Queued Documents ({documents.length})
           </button>
+{canSeeUploadLogs && (
           <button
             onClick={() => setActiveTab('logs')}
             className={`px-4 py-2 rounded-lg font-semibold text-sm transition-colors ${
@@ -443,6 +435,7 @@ export default function UploadPage() {
           >
             Upload Audit Logs ({uploadLogs.length})
           </button>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-4">
@@ -658,7 +651,7 @@ export default function UploadPage() {
                         </span>
                       </td>
                       <td className="px-6 py-4 text-on-surface-variant text-xs font-data-tabular">
-                        {log.client_ip || '127.0.0.1'}
+                        {log.client_ip || 'unknown'}
                       </td>
                     </tr>
                   ))}

@@ -1,0 +1,122 @@
+# Full stack: PostgreSQL, Redis, API, Celery worker + beat, and the nginx-served UI.
+#
+#   cp .env.example .env        # set SECRET_KEY (required)
+#   docker compose up --build
+#   open http://localhost:8080
+#
+# Optional local LLM:  docker compose --profile ollama up --build
+# (then set OLLAMA_HOST=http://ollama:11434 in .env and `docker compose exec ollama ollama pull qwen3:4b`)
+
+x-backend: &backend
+  build: ./backend
+  image: clinical-intelligence-backend:local
+  restart: unless-stopped
+  env_file:
+    - path: ./.env
+      required: false
+  environment: &backend-env
+    DEV_MODE: ${DEV_MODE:-false}
+    SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (openssl rand -hex 32)}
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-clinical}:${POSTGRES_PASSWORD:-clinical}@postgres:5432/${POSTGRES_DB:-clinical}
+    CELERY_TASK_ALWAYS_EAGER: "false"
+    CELERY_BROKER_URL: redis://redis:6379/0
+    CELERY_RESULT_BACKEND: redis://redis:6379/1
+    UPLOAD_DIR: /data/uploads
+    VECTOR_STORE_DIR: /data/vector_store
+    WATCHED_FOLDER_PATH: /data/scanner_intake
+    # The browser talks to nginx on one origin; this only matters for direct API access.
+    CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+    # Secure cookies work on http://localhost; set false only for plain-HTTP non-localhost hosts.
+    COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    AI_PROVIDER: ${AI_PROVIDER:-ollama}
+    OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+    OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  volumes:
+    - appdata:/data
+    - models:/home/app/.paddlex
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-clinical}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-clinical}
+      POSTGRES_DB: ${POSTGRES_DB:-clinical}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *backend
+    environment:
+      <<: *backend-env
+      RUN_MIGRATIONS: "true"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/v1/health/readiness"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "app.celery_app", "worker", "--loglevel=INFO", "--concurrency=${WORKER_CONCURRENCY:-2}"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  beat:
+    <<: *backend
+    command: ["celery", "-A", "app.celery_app", "beat", "--loglevel=INFO", "--schedule=/data/celerybeat-schedule"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    image: clinical-intelligence-frontend:local
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+
+volumes:
+  pgdata:
+  redisdata:
+  appdata:
+  models:
+  ollama:

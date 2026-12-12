@@ -1,39 +1,59 @@
-fastapi==0.100.0
-uvicorn[standard]==0.22.0
-sqlalchemy[asyncio]==2.0.0
-pydantic==2.0.0
-pydantic-settings==2.0.0
-python-multipart==0.0.6
-pytest==7.4.0
-pytest-mock==3.10.0
-httpx==0.23.0
-requests==2.31.0
-pypdf==3.11.0
-Pillow==10.0.0
-# PaddleX/PaddleOCR currently has better compatibility with the pandas 2.x
-# native wheels on Windows than with pandas 3.x.
-pandas<3.0
-openpyxl==3.1.0
-reportlab==4.0.0
+# Runtime dependencies for the backend API and Celery workers.
+# Pinned to the versions the test suite is verified against (Python 3.13).
+# Test/dev tooling lives in requirements-dev.txt.
 
-opencv-python-headless==4.8.0.76
-pymupdf==1.22.0
+# --- Web framework ---
+fastapi==0.141.1
+starlette==1.6.0
+uvicorn[standard]==0.52.3
+python-multipart==0.0.32
+pydantic==2.13.4
+pydantic-settings==2.15.0
+email-validator==2.3.0
+python-dotenv==1.2.3
+slowapi==0.1.10
+structlog==26.1.0
+
+# --- Database ---
+sqlalchemy[asyncio]==2.0.52
+alembic==1.19.1
+aiosqlite==0.22.1
+# PostgreSQL driver (used when DATABASE_URL=postgresql+psycopg://...)
+psycopg[binary]==3.3.10
+
+# --- Auth ---
+python-jose[cryptography]==3.5.0
+passlib[bcrypt]==1.7.4
+# passlib 1.7.4 is incompatible with bcrypt>=4.1 (missing __about__); keep <4.
+bcrypt==3.2.2
+
+# --- Background jobs ---
+celery==5.6.3
+redis==8.1.0
+croniter==6.2.4
+
+# --- Documents, OCR, imaging ---
+pypdf==6.16.1
+pymupdf==1.28.2
+pillow==12.3.0
+opencv-python-headless==5.0.0.93
+numpy==2.3.5
+# PaddleX/PaddleOCR has better compatibility with pandas 2.x native wheels.
+pandas>=2.2,<3.0
 paddleocr==3.7.0
-paddlepaddle==3.3.1
-google-genai==0.2.0
+# Paddle publishes Linux ARM64 wheels later than x86_64/macOS; Docker on Apple Silicon
+# builds linux/aarch64 images.
+paddlepaddle==3.3.1; platform_system != "Linux" or platform_machine != "aarch64"
+paddlepaddle==3.2.2; platform_system == "Linux" and platform_machine == "aarch64"
 # LayoutParser is loaded lazily; its Detectron2 backend must be installed
 # separately where supported by the host platform.
 layoutparser==0.3.4
-aiosqlite==0.19.0
-python-jose[cryptography]==3.3.0
-passlib[bcrypt]==1.7.4
-bcrypt<4.0.0
-email-validator==2.0.0
-structlog==24.1.0
-pytest-asyncio==1.0.0
-alembic==1.13.0
-celery==5.3.0
-jellyfish==1.0.0
-redis==8.1.0
-croniter
-slowapi==0.1.9
+openpyxl==3.1.5
+reportlab==5.0.1
+
+# --- AI / retrieval ---
+google-genai==2.18.1
+faiss-cpu==1.15.1
+requests==2.34.2
+jellyfish==1.2.1
+python-dateutil==2.9.0.post0

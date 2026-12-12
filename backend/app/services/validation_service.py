@@ -33,8 +33,18 @@ class ValidationService:
         filename = file.filename or ""
         content_type = file.content_type
         
-        # Read file bytes into memory for validation
+        from app.utils.validators import MAX_FILE_SIZE_BYTES, FileValidationError, ERR_LARGE_FILE, ERR_EMPTY_FILE
+        # Enforce size limit securely before reading into memory
+        file.file.seek(0, 2)
+        size = file.file.tell()
         file.file.seek(0)
+        
+        if size == 0:
+            raise FileValidationError(ERR_EMPTY_FILE)
+        if size > MAX_FILE_SIZE_BYTES:
+            raise FileValidationError(ERR_LARGE_FILE)
+            
+        # Read file bytes into memory for validation
         file_bytes = await file.read()
         file.file.seek(0)
         
@@ -51,7 +61,8 @@ class ValidationService:
         filename: str,
         reason: str,
         client_ip: Optional[str] = None,
-        http_status: int = 400
+        http_status: int = 400,
+        actor_user_id: Optional[str] = None
     ) -> UploadLog:
         """
         Records every rejected upload attempt in the UploadLog database table.
@@ -70,6 +81,22 @@ class ValidationService:
         logger.warning(
             f"[Upload Rejected] File: '{filename}' | Reason: '{reason}' | IP: {client_ip} | Status: {http_status}"
         )
+        
+        if actor_user_id:
+            try:
+                from app.services import audit_service
+                import uuid
+                audit_service.write_entry(
+                    db=db,
+                    actor_user_id=uuid.UUID(str(actor_user_id)),
+                    action_type="document_validation_failure",
+                    target_entity=f"file:{filename}",
+                    rationale=f"Validation failed: {reason}",
+                    outcome="failure"
+                )
+            except Exception as e:
+                logger.error(f"Failed to write audit log for validation rejection: {e}")
+                
         return log_entry
 
     @staticmethod

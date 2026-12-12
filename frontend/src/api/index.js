@@ -1,6 +1,28 @@
-import apiClient from './client';
+import apiClient, { API_BASE_URL } from './client';
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+export { API_BASE_URL };
+
+const PAGE_SIZE = 500; // server maximum for skip/limit list endpoints
+const MAX_ROWS = 20000; // hard safety cap for "load everything" views
+
+/**
+ * Load every row of a skip/limit list endpoint that reports its size in X-Total-Count.
+ * Requests pages until the reported total is reached, so lists are never silently
+ * truncated at the server's default page size.
+ */
+export const fetchAllPages = async (path, params = {}, pageSize = PAGE_SIZE) => {
+  const rows = [];
+  let skip = 0;
+  for (;;) {
+    const response = await apiClient.get(path, { params: { ...params, skip, limit: pageSize } });
+    const page = response.data || [];
+    rows.push(...page);
+    const total = Number(response.headers?.['x-total-count'] ?? rows.length);
+    skip += page.length;
+    if (page.length === 0 || skip >= total || rows.length >= MAX_ROWS) break;
+  }
+  return rows;
+};
 
 export const uploadDocuments = async (files) => {
   const formData = new FormData();
@@ -22,12 +44,10 @@ export const fetchHealth = async () => {
 };
 
 export const fetchDocuments = async (needsReview = null, documentType = null) => {
-  const params = { _t: Date.now(), limit: 10000 };
+  const params = { _t: Date.now() };
   if (needsReview !== null) params.needs_review = needsReview;
   if (documentType) params.document_type = documentType;
-  
-  const response = await apiClient.get('/documents', { params });
-  return response.data;
+  return fetchAllPages('/documents', params);
 };
 
 export const fetchDocumentById = async (documentId) => {
@@ -90,6 +110,34 @@ export const fetchPendingReviews = async (documentId = null, page = 1, pageSize 
   return response.data;
 };
 
+/** Every pending review item (all pages), as { items, total }. */
+export const fetchAllPendingReviews = async (documentId = null) => {
+  const pageSize = 100; // server maximum
+  const items = [];
+  let page = 1;
+  let total = 0;
+  for (;;) {
+    const data = await fetchPendingReviews(documentId, page, pageSize);
+    items.push(...(data.items || []));
+    total = data.total ?? items.length;
+    if (!data.items?.length || items.length >= total || items.length >= MAX_ROWS) break;
+    page += 1;
+  }
+  return { items, total };
+};
+
+/** Claim all pending items of a document for the current reviewer (409 if someone else holds it). */
+export const claimDocumentReview = async (documentId) => {
+  const response = await apiClient.post(`/review/documents/${documentId}/claim`);
+  return response.data;
+};
+
+/** Release the current reviewer's claim on a document. */
+export const releaseDocumentReview = async (documentId) => {
+  const response = await apiClient.delete(`/review/documents/${documentId}/claim`);
+  return response.data;
+};
+
 /**
  * Fetch enriched context for one pending review item (joins document + bounding box).
  */
@@ -122,20 +170,6 @@ export const getReviewImageUrl = (reviewId, fullPage = false) => {
   if (fullPage) qs.append('full_page', 'true');
   const qsStr = qs.toString();
   return `${base}/review/pending/${reviewId}/image${qsStr ? '?' + qsStr : ''}`;
-};
-
-/**
- * Returns the static URL for a document upload given its raw_uri.
- * raw_uri is typically  'uploads/<filename>'
- */
-export const getDocumentStaticUrl = (rawUri) => {
-  if (!rawUri) return null;
-  // raw_uri = 'uploads/xyz.png' → served at /uploads/xyz.png by FastAPI StaticFiles
-  const relative = rawUri.startsWith('/') ? rawUri : `/${rawUri}`;
-  const apiOrigin = API_BASE_URL.startsWith('http')
-    ? new URL(API_BASE_URL).origin
-    : window.location.origin.replace('5173', '8000'); // dev proxy
-  return `${apiOrigin}${relative}`;
 };
 
 export const getDocumentFileUrl = (documentId) => {
@@ -192,9 +226,10 @@ export const askPatientQuestion = async (patientId, question, conversationId = n
   return response.data;
 };
 
-export const fetchPatients = async () => {
-  const response = await apiClient.get('/patients');
-  return response.data;
+export const fetchPatients = async (search = null) => {
+  const params = {};
+  if (search) params.search = search;
+  return fetchAllPages('/patients', params);
 };
 
 export const fetchPatient = async (patientId) => {

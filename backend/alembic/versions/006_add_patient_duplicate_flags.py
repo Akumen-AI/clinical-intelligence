@@ -24,11 +24,13 @@ def upgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name == 'postgresql':
         match_reasons_col = sa.Column('match_reasons', postgresql.ARRAY(sa.Text()), nullable=False)
-        id_col = sa.Column('id', postgresql.UUID(as_uuid=True), primary_key=True, server_default=sa.text('gen_random_uuid()'))
-        patient_a_id_col = sa.Column('patient_a_id', postgresql.UUID(as_uuid=True), sa.ForeignKey('patients.patient_id', ondelete='CASCADE'), nullable=False)
-        patient_b_id_col = sa.Column('patient_b_id', postgresql.UUID(as_uuid=True), sa.ForeignKey('patients.patient_id', ondelete='CASCADE'), nullable=False)
+        # Ids/patient refs are String(36) like patients.patient_id (and the model's GUID);
+        # only the reference to users.id (native UUID) is UUID.
+        id_col = sa.Column('id', sa.String(length=36), primary_key=True)
+        patient_a_id_col = sa.Column('patient_a_id', sa.String(length=36), sa.ForeignKey('patients.patient_id', ondelete='CASCADE'), nullable=False)
+        patient_b_id_col = sa.Column('patient_b_id', sa.String(length=36), sa.ForeignKey('patients.patient_id', ondelete='CASCADE'), nullable=False)
         resolved_by_col = sa.Column('resolved_by', postgresql.UUID(as_uuid=True), sa.ForeignKey('users.id'), nullable=True)
-        merged_into_id_col = sa.Column('merged_into_id', postgresql.UUID(as_uuid=True), sa.ForeignKey('patients.patient_id'), nullable=True)
+        merged_into_id_col = sa.Column('merged_into_id', sa.String(length=36), sa.ForeignKey('patients.patient_id'), nullable=True)
     else:
         match_reasons_col = sa.Column('match_reasons', sa.JSON(), nullable=False)
         id_col = sa.Column('id', sa.String(length=36), primary_key=True)

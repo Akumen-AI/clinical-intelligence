@@ -8,7 +8,9 @@ backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
+from app.config import settings
 from app.db.base import Base
+import app.models  # noqa: F401  (registers every model on Base.metadata)
 from app.models.document import Document
 from app.models.extracted_field import ExtractedField
 from app.models.pending_review import PendingReview, SystemConfig
@@ -31,9 +33,20 @@ from app.models.department_completeness_setting import DepartmentCompletenessSet
 
 config = context.config
 if config.config_file_name:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
+
+# Single source of truth for the database URL (honours DATABASE_URL, e.g. PostgreSQL).
+# Percent signs must be escaped for ConfigParser interpolation.
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 target_metadata = Base.metadata
+
+def _compare_type(context, inspected_column, metadata_column, inspected_type, metadata_type):
+    """SQLite has no UUID type: UUID columns reflect back as NUMERIC. Not real drift."""
+    if context.dialect.name == "sqlite" and type(metadata_type).__name__.upper() in {"UUID", "UUIDTYPE", "GUID"}:
+        return False
+    return None  # fall back to Alembic's default comparison
+
 
 def run_migrations_offline() -> None:
     url = config.get_main_option("sqlalchemy.url")
@@ -44,7 +57,7 @@ def run_migrations_offline() -> None:
         dialect_opts={"paramstyle": "named"},
     )
     with context.begin_transaction():
-        print('RUNNING MIGRATIONS!!!'); context.run_migrations()
+        context.run_migrations()
 
 def run_migrations_online() -> None:
     connectable = config.attributes.get("connection", None)
@@ -56,12 +69,13 @@ def run_migrations_online() -> None:
         )
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, 
+            connection=connection,
             target_metadata=target_metadata,
-            render_as_batch=True
+            render_as_batch=True,
+            compare_type=_compare_type,
         )
         with context.begin_transaction():
-            print('RUNNING MIGRATIONS!!!'); context.run_migrations()
+            context.run_migrations()
 
 if context.is_offline_mode():
     run_migrations_offline()

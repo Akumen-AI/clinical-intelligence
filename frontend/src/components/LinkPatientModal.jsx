@@ -2,6 +2,7 @@ import PropTypes from 'prop-types';
 import { useState, useEffect } from 'react';
 import { X, Search, UserPlus } from 'lucide-react';
 import apiClient from '../api';
+import useLatest from '../utils/useLatest';
 
 export default function LinkPatientModal({ isOpen, onClose, onLink, suggestedPatientData = {} }) {
   const generateMRN = () => {
@@ -24,11 +25,15 @@ export default function LinkPatientModal({ isOpen, onClose, onLink, suggestedPat
     sex: ''
   });
 
+  // Prefill only when the modal opens, from whatever suggestion is current at that moment.
+  const suggestedRef = useLatest(suggestedPatientData);
+
   useEffect(() => {
     let active = true;
+    const suggested = suggestedRef.current || {};
 
     if (isOpen) {
-      setSearchQuery(suggestedPatientData.mrn || suggestedPatientData.name || '');
+      setSearchQuery(suggested.mrn || suggested.name || '');
       
       const initializeForm = async () => {
         let mrnToUse = '';
@@ -43,9 +48,9 @@ export default function LinkPatientModal({ isOpen, onClose, onLink, suggestedPat
         if (active) {
           setFormData({
             mrn: mrnToUse,
-            name: suggestedPatientData.name || '',
-            dob: suggestedPatientData.dob || '',
-            sex: suggestedPatientData.sex || ''
+            name: suggested.name || '',
+            dob: suggested.dob || '',
+            sex: suggested.sex || ''
           });
         }
       };
@@ -56,7 +61,7 @@ export default function LinkPatientModal({ isOpen, onClose, onLink, suggestedPat
     return () => {
       active = false;
     };
-  }, [isOpen]); // Only run once when modal opens
+  }, [isOpen, suggestedRef]); // Only run when the modal opens
 
   const handleSearch = async () => {
     if (!searchQuery) return;
@@ -71,11 +76,14 @@ export default function LinkPatientModal({ isOpen, onClose, onLink, suggestedPat
     }
   };
 
+  // Auto-search when the modal opens or the tab switches, not on every keystroke.
+  const handleSearchRef = useLatest(handleSearch);
+  const hasQueryRef = useLatest(Boolean(searchQuery));
   useEffect(() => {
-    if (isOpen && tab === 'search' && searchQuery) {
-      handleSearch();
+    if (isOpen && tab === 'search' && hasQueryRef.current) {
+      handleSearchRef.current();
     }
-  }, [isOpen, tab]);
+  }, [isOpen, tab, handleSearchRef, hasQueryRef]);
 
   if (!isOpen) return null;
 

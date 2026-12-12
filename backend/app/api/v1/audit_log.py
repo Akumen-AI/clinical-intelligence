@@ -29,6 +29,7 @@ def get_audit_logs(
     AuthorizationService.assert_can_access_audit_logs(request.state.user)
     query = db.query(AuditLogEntry)
     
+    # Compliance has global audit-log read by design (see AuthorizationService); no patient scoping.
     if actor_user_id:
         query = query.filter(AuditLogEntry.actor_user_id == actor_user_id)
     if action_type:

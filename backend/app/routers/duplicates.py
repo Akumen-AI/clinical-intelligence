@@ -33,9 +33,18 @@ def list_duplicate_flags(
     """
     Doctors, Nurses, and Admins may view the duplicate flags queue.
     """
+    from app.core.authorization import AuthorizationService, ResourceType, Operation
+    from sqlalchemy import or_
+
     query = db.query(PatientDuplicateFlag)
     if status_filter:
         query = query.filter(PatientDuplicateFlag.status == status_filter)
+        
+    # Only show flags where the caller may read BOTH patients.
+    filter_a = AuthorizationService.get_patient_access_filter(current_user, PatientDuplicateFlag.patient_a_id)
+    filter_b = AuthorizationService.get_patient_access_filter(current_user, PatientDuplicateFlag.patient_b_id)
+    if filter_a is not None:
+        query = query.filter(filter_a, filter_b)
     
     flags = query.order_by(PatientDuplicateFlag.flagged_at.desc()).all()
     return flags
@@ -52,6 +61,14 @@ def merge_duplicate_patients(
     Merge duplicate patient record. Restricted to admin role only.
     """
     check_admin_role(current_user)
+    flag = db.query(PatientDuplicateFlag).filter(PatientDuplicateFlag.id == flag_id).first()
+    if not flag:
+        raise HTTPException(status_code=404, detail="Flag not found")
+        
+    from app.core.authorization import AuthorizationService, Operation
+    for pid in (flag.patient_a_id, flag.patient_b_id):
+        AuthorizationService.assert_can_access_patient(current_user, str(pid), Operation.WRITE, db=db, allow_department_write=True)
+
     service = DuplicateDetectionService()
     try:
         keep_patient = service.merge_patients(
@@ -79,6 +96,14 @@ def ignore_duplicate_flag(
     Ignore a duplicate flag. Restricted to admin role only.
     """
     check_admin_role(current_user)
+    flag = db.query(PatientDuplicateFlag).filter(PatientDuplicateFlag.id == flag_id).first()
+    if not flag:
+        raise HTTPException(status_code=404, detail="Flag not found")
+        
+    from app.core.authorization import AuthorizationService, Operation
+    for pid in (flag.patient_a_id, flag.patient_b_id):
+        AuthorizationService.assert_can_access_patient(current_user, str(pid), Operation.WRITE, db=db, allow_department_write=True)
+
     service = DuplicateDetectionService()
     try:
         flag = service.ignore_flag(db=db, flag_id=flag_id, current_user=current_user)

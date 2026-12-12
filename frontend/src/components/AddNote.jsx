@@ -1,5 +1,5 @@
 import PropTypes from 'prop-types';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { saveNote, fetchNotes } from '../api';
 
 export default function AddNote({ patientId, complaintType, onNoteSaved }) {
@@ -9,7 +9,8 @@ export default function AddNote({ patientId, complaintType, onNoteSaved }) {
   const [savedNote, setSavedNote] = useState(null);
   const [notesList, setNotesList] = useState([]);
 
-  const loadNotes = async () => {
+  // Stable per patient: an unstable callback in the effect deps refetched on every render.
+  const loadNotes = useCallback(async () => {
     if (!patientId) return;
     try {
       const notes = await fetchNotes(patientId);
@@ -17,11 +18,11 @@ export default function AddNote({ patientId, complaintType, onNoteSaved }) {
     } catch (e) {
       console.error("Failed to fetch notes:", e);
     }
-  };
+  }, [patientId]);
 
   useEffect(() => {
     loadNotes();
-  }, [patientId, loadNotes]);
+  }, [loadNotes]);
 
   const handleSave = async () => {
     if (!noteContent.trim() || !patientId) return;

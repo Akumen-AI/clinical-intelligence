@@ -28,8 +28,8 @@ _LABEL_MAP = {
 
 
 def _absolute_backend_path(relative_path: str) -> str:
-    backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    return os.path.abspath(os.path.join(backend_dir, relative_path))
+    from app.utils.paths import resolve_storage_path
+    return resolve_storage_path(relative_path)
 
 
 def detect_layout(image_path: str) -> List[Dict[str, Any]]:

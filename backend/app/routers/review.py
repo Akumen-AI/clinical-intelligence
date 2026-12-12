@@ -1,7 +1,7 @@
 import io
 import os
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status, BackgroundTasks, Request
@@ -39,6 +39,30 @@ router = APIRouter(
 )
 
 # ── helpers ────────────────────────────────────────────────────────────────────
+
+# A reviewer's claim on a document's pending items lapses after this long, so an abandoned
+# browser tab never blocks the queue permanently.
+CLAIM_TTL = timedelta(minutes=15)
+
+
+def _as_aware(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is not None and dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _claim_is_live(rec: PendingReview, now: datetime) -> bool:
+    claimed_at = _as_aware(rec.claimed_at)
+    return bool(rec.claimed_by) and claimed_at is not None and claimed_at > now - CLAIM_TTL
+
+
+def _filenames_for(db: Session, document_ids) -> dict:
+    ids = list({d for d in document_ids if d})
+    if not ids:
+        return {}
+    rows = db.query(Document.document_id, Document.filename).filter(Document.document_id.in_(ids)).all()
+    return {doc_id: filename for doc_id, filename in rows}
+
 
 def _upload_base_dir() -> str:
     """Return the absolute path to the uploads directory."""
@@ -167,7 +191,12 @@ def get_pending_reviews(
         .all()
     )
 
-    items = [PendingReviewResponse.model_validate(rec) for rec in records]
+    filenames = _filenames_for(db, [rec.document_id for rec in records])
+    items = []
+    for rec in records:
+        item = PendingReviewResponse.model_validate(rec)
+        item.document_filename = filenames.get(rec.document_id)
+        items.append(item)
     return PendingReviewListResponse(
         items=items,
         total=total,
@@ -384,6 +413,35 @@ def review_pending_field(
         except HTTPException as e:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
 
+    # Concurrency gate. (1) Respect another reviewer's live claim. (2) Optimistic lock: the
+    # conditional UPDATE only matches if nobody changed the row since we read it, so of two
+    # simultaneous decisions exactly one wins and the other gets 409.
+    me = str(http_request.state.user.id)
+    now = datetime.now(timezone.utc)
+    if _claim_is_live(review_rec, now) and review_rec.claimed_by != me:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This item is being reviewed by another user. Refresh the queue.",
+        )
+    won = (
+        db.query(PendingReview)
+        .filter(
+            PendingReview.id == review_id,
+            PendingReview.status == ReviewStatus.PENDING,
+            PendingReview.version == review_rec.version,
+        )
+        .update(
+            {"version": review_rec.version + 1, "claimed_by": me, "claimed_at": now},
+            synchronize_session=False,
+        )
+    )
+    if won != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This item was just updated by another reviewer. Refresh the queue.",
+        )
+
     if payload.action == "approve":
         review_rec.status = ReviewStatus.APPROVED
         
@@ -393,6 +451,7 @@ def review_pending_field(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="patient_id must be provided as corrected_value to approve patient_assignment."
                 )
+            AuthorizationService.assert_can_access_patient(http_request.state.user, payload.corrected_value, Operation.WRITE)
             if doc:
                 doc.patient_id = payload.corrected_value
                 from app.models.document import DocumentStatus
@@ -462,14 +521,91 @@ def review_pending_field(
 
     if doc and doc.patient_id:
         from app.tasks.rag_tasks import index_document_task
-        background_tasks.add_task(
+        from app.tasks.dispatch import enqueue
+        enqueue(
             index_document_task,
             doc.document_id,
             getattr(http_request.state, "correlation_id", None),
-            str(http_request.state.user.id)
+            str(http_request.state.user.id),
+            background_tasks=background_tasks,
         )
 
     return PendingReviewResponse.model_validate(review_rec)
+
+
+@router.post(
+    "/documents/{document_id}/claim",
+    status_code=status.HTTP_200_OK,
+    summary="Claim all pending review items of a document for the current reviewer",
+)
+def claim_document_reviews(document_id: str, http_request: Request, db: Session = Depends(get_db)):
+    """
+    POST /api/v1/review/documents/{document_id}/claim
+
+    Atomically claims every PENDING item of the document. Fails with 409 if any item is
+    held by another reviewer whose claim has not expired (CLAIM_TTL). Re-claiming your own
+    items refreshes the claim.
+    """
+    AuthorizationService.assert_can_access_document(db, http_request.state.user, document_id, Operation.WRITE)
+    me = str(http_request.state.user.id)
+    now = datetime.now(timezone.utc)
+    expiry = now - CLAIM_TTL
+
+    pending = db.query(PendingReview).filter(
+        PendingReview.document_id == document_id,
+        PendingReview.status == ReviewStatus.PENDING,
+    )
+    if pending.count() == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No pending review items for this document.")
+
+    claimable = or_(
+        PendingReview.claimed_by.is_(None),
+        PendingReview.claimed_by == me,
+        PendingReview.claimed_at.is_(None),
+        PendingReview.claimed_at < expiry,
+    )
+    blocked = pending.filter(~claimable).first()
+    if blocked is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This document is already being reviewed by another user.",
+        )
+
+    claimed = pending.filter(claimable).update(
+        {"claimed_by": me, "claimed_at": now, "version": PendingReview.version + 1},
+        synchronize_session=False,
+    )
+    db.commit()
+    audit_service.write_entry(
+        db=db,
+        actor_user_id=http_request.state.user.id,
+        action_type="review_claimed",
+        target_entity=f"document:{document_id}",
+        rationale=f"Claimed {claimed} pending review item(s)",
+        outcome="success",
+    )
+    return {"document_id": document_id, "claimed": claimed, "expires_at": (now + CLAIM_TTL).isoformat()}
+
+
+@router.delete(
+    "/documents/{document_id}/claim",
+    status_code=status.HTTP_200_OK,
+    summary="Release the current reviewer's claim on a document",
+)
+def release_document_reviews(document_id: str, http_request: Request, db: Session = Depends(get_db)):
+    AuthorizationService.assert_can_access_document(db, http_request.state.user, document_id, Operation.WRITE)
+    me = str(http_request.state.user.id)
+    released = (
+        db.query(PendingReview)
+        .filter(
+            PendingReview.document_id == document_id,
+            PendingReview.status == ReviewStatus.PENDING,
+            PendingReview.claimed_by == me,
+        )
+        .update({"claimed_by": None, "claimed_at": None}, synchronize_session=False)
+    )
+    db.commit()
+    return {"document_id": document_id, "released": released}
 
 
 @router.get(
@@ -478,12 +614,13 @@ def review_pending_field(
     status_code=status.HTTP_200_OK,
     summary="Get active confidence routing threshold",
 )
-def get_threshold_config(db: Session = Depends(get_db)):
+def get_threshold_config(request: Request, db: Session = Depends(get_db)):
     """
     GET /api/v1/review/config/threshold
 
     Returns current confidence routing threshold value and its source (env or db).
     """
+    # Readable by every role RBAC_MATRIX admits to GET /review (the threshold is not sensitive).
     val, source = get_confidence_threshold_info(db)
     return ThresholdConfigResponse(threshold=val, source=source)
 
@@ -496,6 +633,7 @@ def get_threshold_config(db: Session = Depends(get_db)):
 )
 def update_threshold_config(
     payload: ThresholdConfigRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ):
     """
@@ -503,6 +641,7 @@ def update_threshold_config(
 
     Updates the confidence threshold (must be 0.0 < threshold <= 1.0) and persists to DB.
     """
+    AuthorizationService.assert_can_access_system_config(request.state.user, Operation.WRITE)
     try:
         val, source = set_confidence_threshold(payload.threshold, db=db)
         return ThresholdConfigResponse(threshold=val, source=source)

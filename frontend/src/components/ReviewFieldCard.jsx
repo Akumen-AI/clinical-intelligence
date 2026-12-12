@@ -13,6 +13,7 @@ import {
 import LinkPatientModal from './LinkPatientModal';
 import DynamicJSONEditor from './DynamicJSONEditor';
 import apiClient from '../api';
+import useLatest from '../utils/useLatest';
 
 const COMPLEX_FIELDS = [
   'vitals', 'diagnosis', 'medications', 'lab_results',
@@ -34,10 +35,12 @@ export default function ReviewFieldCard({
   const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
   const editRef = useRef(null);
 
+  // Reset the editor when a different item is shown (not when the same item re-renders).
+  const itemRef = useLatest(item);
   useEffect(() => {
     setEditMode(false);
-    setEditValue(item?.extracted_value ?? '');
-  }, [item?.id]);
+    setEditValue(itemRef.current?.extracted_value ?? '');
+  }, [item?.id, itemRef]);
 
   useEffect(() => {
     if (editMode && editRef.current) {

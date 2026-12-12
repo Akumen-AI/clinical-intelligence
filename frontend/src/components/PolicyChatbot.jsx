@@ -12,11 +12,11 @@ import {
 } from 'lucide-react';
 import apiClient from '../api';
 import PolicyDocumentUploader from './PolicyDocumentUploader';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth } from '../contexts/useAuth';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { API_BASE_URL } from '../api/client';
 const NO_GROUNDED_ANSWER = 'no grounded answer found';
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
 function getCitations(response) {
   if (!Array.isArray(response?.citations)) return [];

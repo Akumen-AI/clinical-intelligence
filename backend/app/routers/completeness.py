@@ -39,6 +39,8 @@ def check_completeness(
     Check documentation completeness for a patient by complaint type.
     Accessible to Doctors and Admins.
     """
+    from app.core.authorization import AuthorizationService, Operation
+    AuthorizationService.assert_can_access_patient(current_user, str(request.patient_id), Operation.READ, db=db)
     service = CompletenessService(db)
     try:
         response = service.check(

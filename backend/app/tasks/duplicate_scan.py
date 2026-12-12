@@ -1,17 +1,18 @@
-import asyncio
+import app.database
 from app.celery_app import celery_app
-from app.db.session import SyncSessionLocal
 from app.services.duplicate_detection import DuplicateDetectionService
 
 
 @celery_app.task(name="tasks.scan_duplicates")
 def scan_duplicates_task():
     """
-    Runs DuplicateDetectionService.scan_all_patients() asynchronously.
+    Runs DuplicateDetectionService.scan_all_patients().
     Triggered automatically after every new verified document write
     (hook into the existing write-gate from Story 3.3).
-    Also exposed as a manual admin trigger via the API (Task 5).
+    Also exposed as a manual admin trigger via the API.
+
+    Returns a JSON-serialisable summary so it works with a real result backend.
     """
-    with SyncSessionLocal() as session:
-        service = DuplicateDetectionService()
-        return service.scan_all_patients(session)
+    with app.database.SessionLocal() as session:
+        flags = DuplicateDetectionService().scan_all_patients(session)
+        return {"flags_created": len(flags or [])}
