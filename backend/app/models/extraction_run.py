@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Column, String, DateTime, ForeignKey
+from sqlalchemy import Column, String, DateTime, ForeignKey, Integer
 from sqlalchemy.orm import synonym
 from app.database import Base
 
@@ -25,6 +25,7 @@ class ExtractionRun(Base):
     extractor_name = Column(String(100), nullable=False)
     extractor_version = Column(String(100), nullable=False)
     config_version = Column(String(100), nullable=True)
+    document_version = Column(Integer, nullable=True)
     
     status = Column(String(50), nullable=False, default="processing")
     

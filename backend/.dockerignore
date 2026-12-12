@@ -1,0 +1,14 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+*.db
+uploads/
+data/vector_store/
+eval_reports/
+app/static/
+app/data/scanner_intake/
+tests/
+scripts/handwriting_testset/

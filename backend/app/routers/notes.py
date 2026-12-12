@@ -5,6 +5,7 @@ from app.core.rbac import check_rbac
 from app.schemas.note import NoteCreate, NoteRead
 from app.services.notes_service import create_note, list_notes_for_patient
 from app.core.compliance import ComplianceViolationError
+from app.core.authorization import AuthorizationService, Operation
 
 router = APIRouter(prefix="/api/v1/notes", tags=["notes"])
 
@@ -16,6 +17,7 @@ async def add_note(
     db=Depends(get_db),
 ):
     try:
+        AuthorizationService.assert_can_access_patient(current_user, str(payload.patient_id), Operation.WRITE)
         author_role = getattr(current_user.role, "value", current_user.role)
         return await create_note(
             db=db,
@@ -39,6 +41,7 @@ async def get_notes(
     db=Depends(get_db),
 ):
     try:
+        AuthorizationService.assert_can_access_patient(current_user, str(patient_id), Operation.READ, db=db)
         requester_role = getattr(current_user.role, "value", current_user.role)
         return await list_notes_for_patient(
             db=db,

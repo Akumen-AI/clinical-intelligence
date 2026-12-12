@@ -5,7 +5,6 @@ __pycache__/
 *.so
 .Python
 .env
-.env
 .env.*
 !.env.example
 !.env.template
@@ -40,6 +39,9 @@ clinical_platform.db
 test_clinical_platform.db
 backend/uploads/*
 !backend/uploads/.gitkeep
+backend/data/vector_store/
+backend/eval_reports/
+backend/app/data/scanner_intake/
 
 # Node & Frontend
 node_modules/
@@ -48,6 +50,7 @@ frontend/build/
 backend/app/static/
 .npm
 *.log
+lint-results.json
 
 # IDE & OS
 .vscode/

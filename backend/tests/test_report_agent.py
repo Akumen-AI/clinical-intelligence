@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import uuid
 
 import pytest
@@ -31,6 +31,9 @@ def _client(role: str = "doctor", user_id: str | None = None) -> TestClient:
 @pytest.fixture
 def report_seed(monkeypatch):
     monkeypatch.setenv("REPORT_LLM_ENABLED", "0")
+    # "this quarter" must resolve to Q3 2026 regardless of when the suite runs.
+    import app.services.nl_report_service as nl_report_service
+    monkeypatch.setattr(nl_report_service, "_today", lambda: date(2026, 8, 15))
     db = database.SessionLocal()
     patient_diabetes = Patient(patient_id="report-patient-diabetes", mrn="REPORT-1", name="Diabetes Patient")
     patient_hypertension = Patient(patient_id="report-patient-hypertension", mrn="REPORT-2", name="Hypertension Patient")

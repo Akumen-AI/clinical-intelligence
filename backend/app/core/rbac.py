@@ -12,7 +12,7 @@ RBAC_MATRIX: Dict[str, Union[Set[UserRole], Dict[str, Set[UserRole]]]] = {
         "POST": {UserRole.NURSE}
     },
     "/api/v1/documents/config/watched-folder": {UserRole.HOSPITAL_ADMIN},
-    "/api/v1/documents/upload-logs": {UserRole.COMPLIANCE, UserRole.HOSPITAL_ADMIN, UserRole.NURSE},
+    "/api/v1/documents/upload-logs": {UserRole.COMPLIANCE, UserRole.HOSPITAL_ADMIN},
     "/api/v1/documents": {UserRole.DOCTOR, UserRole.NURSE, UserRole.HOSPITAL_ADMIN},
     "/api/v1/timeline": {UserRole.DOCTOR, UserRole.NURSE, UserRole.HOSPITAL_ADMIN},
     "/api/v1/canonical-records": {UserRole.DOCTOR, UserRole.NURSE, UserRole.HOSPITAL_ADMIN},
@@ -20,6 +20,10 @@ RBAC_MATRIX: Dict[str, Union[Set[UserRole], Dict[str, Set[UserRole]]]] = {
         "GET": {UserRole.DOCTOR, UserRole.NURSE, UserRole.HOSPITAL_ADMIN},
         "PATCH": {UserRole.NURSE},
         "PUT": {UserRole.HOSPITAL_ADMIN}
+    },
+    "/api/v1/review/documents/{id}/claim": {
+        "POST": {UserRole.NURSE},
+        "DELETE": {UserRole.NURSE},
     },
     "/api/v1/dashboards": {UserRole.HOSPITAL_ADMIN, UserRole.DEPARTMENT_HEAD},
     "/api/v1/dashboards/patient": {UserRole.DOCTOR, UserRole.HOSPITAL_ADMIN},

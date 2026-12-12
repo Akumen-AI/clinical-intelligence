@@ -16,17 +16,19 @@ import ReviewFieldCard from '../components/ReviewFieldCard';
 import LinkPatientModal from '../components/LinkPatientModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import {
-  fetchPendingReviews,
+  fetchAllPendingReviews,
   fetchReviewContext,
   submitReviewAction,
   fetchReviewImageBlob,
   fetchDocumentFileBlob,
-  fetchDocuments,
+  claimDocumentReview,
+  releaseDocumentReview,
 } from '../api';
+import { describeReviewError, isConflict } from '../utils/reviewErrors';
+import useLatest from '../utils/useLatest';
 
 export default function ReviewQueuePage() {
   const [viewMode, setViewMode] = useState('list');
-  const [documents, setDocuments] = useState([]);
   const [allItems, setAllItems] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -87,12 +89,9 @@ export default function ReviewQueuePage() {
     setIsLoading(true);
     setError(null);
     try {
-      const [reviewsData, docsData] = await Promise.all([
-        fetchPendingReviews(null, 1, 100),
-        fetchDocuments()
-      ]);
+      // Every page of the queue; each item carries its document's filename and claim.
+      const reviewsData = await fetchAllPendingReviews();
       setAllItems(reviewsData.items || []);
-      setDocuments(docsData || []);
     } catch (err) { console.error(err);
       const raw = err.response?.data?.detail;
       let msg = 'Failed to load review queue';
@@ -141,8 +140,11 @@ export default function ReviewQueuePage() {
   }, [docItems.length, viewMode, selectedDocId]);
 
   const currentItem = docItems[currentIndex] || null;
+  // Effects below are keyed on the item id; they read the item itself through this ref.
+  const currentItemRef = useLatest(currentItem);
 
   useEffect(() => {
+    const currentItem = currentItemRef.current;
     if (!currentItem) {
       setContext(null);
       return;
@@ -163,9 +165,10 @@ export default function ReviewQueuePage() {
 
     loadContext();
     return () => { cancelled = true; };
-  }, [currentItem?.id]);
+  }, [currentItem?.id, currentItemRef]);
 
   useEffect(() => {
+    const currentItem = currentItemRef.current;
     if (!currentItem) {
       setImgSrc(null);
       return;
@@ -207,7 +210,7 @@ export default function ReviewQueuePage() {
     loadImage();
 
     return () => { cancelled = true; };
-  }, [currentItem?.id, showFullPage]);
+  }, [currentItem?.id, showFullPage, currentItemRef]);
 
   const showToast = (msg, type = 'success') => {
     setToastMsg({ msg, type });
@@ -227,7 +230,8 @@ export default function ReviewQueuePage() {
       setReviewedToday((n) => n + 1);
       setAllItems((prev) => prev.filter((i) => i.id !== currentItem.id));
     } catch (err) { console.error(err);
-      showToast(err.response?.data?.detail || 'Action failed', 'error');
+      showToast(describeReviewError(err), 'error');
+      if (isConflict(err)) loadQueue();
     } finally {
       setIsSubmitting(false);
     }
@@ -242,7 +246,8 @@ export default function ReviewQueuePage() {
       setReviewedToday((n) => n + 1);
       setAllItems((prev) => prev.filter((i) => i.id !== currentItem.id));
     } catch (err) { console.error(err);
-      showToast(err.response?.data?.detail || 'Action failed', 'error');
+      showToast(describeReviewError(err), 'error');
+      if (isConflict(err)) loadQueue();
     } finally {
       setIsSubmitting(false);
     }
@@ -333,8 +338,8 @@ export default function ReviewQueuePage() {
             </div>
           ) : (
             uniqueDocs.map(({ docId, count, isPatientAssignment }) => {
-              const doc = documents.find(d => d.document_id === docId);
-              const filename = doc ? doc.filename : (docId.slice(0, 8) + '…');
+              const firstItem = allItems.find((i) => i.document_id === docId);
+              const filename = firstItem?.document_filename || (docId.slice(0, 8) + '…');
               return (
                 <div key={docId} className="flex justify-between items-center p-5 bg-surface-container rounded-xl border border-outline-variant/20 hover:border-outline-variant/40 transition-colors">
                   <div>
@@ -359,13 +364,19 @@ export default function ReviewQueuePage() {
                     disabled={isClaiming}
                     onClick={async () => {
                       setIsClaiming(true);
-                      setToastMsg({ msg: 'Locking document for review...', type: 'info' });
-                      // Simulate a claim request to backend
-                      await new Promise(r => setTimeout(r, 600));
-                      setIsClaiming(false);
-                      setSelectedDocId(docId);
-                      setViewMode('review');
-                      setToastMsg({ msg: 'Document claimed successfully.', type: 'success' });
+                      try {
+                        // Server-side lock: other reviewers get 409 until we finish or release.
+                        await claimDocumentReview(docId);
+                        setSelectedDocId(docId);
+                        setViewMode('review');
+                        showToast('Document claimed for review.');
+                      } catch (err) {
+                        console.error(err);
+                        showToast(describeReviewError(err, 'Could not claim this document.'), 'error');
+                        if (isConflict(err)) loadQueue();
+                      } finally {
+                        setIsClaiming(false);
+                      }
                     }}
                   >
                     {isClaiming ? 'Claiming...' : 'Start Review'}
@@ -389,7 +400,10 @@ export default function ReviewQueuePage() {
                   confirmText: 'Return to Queue',
                   onConfirm: () => {
                     setConfirmDialog({ isOpen: false });
-                    setViewMode('list'); 
+                    if (selectedDocId) {
+                      releaseDocumentReview(selectedDocId).catch((e) => console.error('Release failed', e));
+                    }
+                    setViewMode('list');
                     setSelectedDocId(null);
                   }
                 });

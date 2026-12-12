@@ -13,6 +13,16 @@ from app.models.refresh_token import RefreshToken
 from app.models.rag_conversation import RAGConversation
 from app.models.rag_message import RAGMessage
 from app.models.scheduled_report import ScheduledReport
+from app.models.clinical_entities import Allergy
+from app.models.audit_log import AuditLogEntry
+from app.models.correction_log import CorrectionLog
+from app.models.layout_region import LayoutRegion
+from app.models.pending_review import PendingReview, SystemConfig
+from app.models.policy_rag_chunk import PolicyRAGChunk
+from app.models.rag_chunk import PatientRAGChunk
+from app.models.report_request import ReportRequest
+from app.models.upload_log import UploadLog
+from app.models.visit import Visit
 
 __all__ = [
     "Note",
@@ -34,4 +44,15 @@ __all__ = [
     "RAGConversation",
     "RAGMessage",
     "ScheduledReport",
+    "Allergy",
+    "AuditLogEntry",
+    "CorrectionLog",
+    "LayoutRegion",
+    "PendingReview",
+    "SystemConfig",
+    "PolicyRAGChunk",
+    "PatientRAGChunk",
+    "ReportRequest",
+    "UploadLog",
+    "Visit",
 ]

@@ -88,7 +88,8 @@ def extract_and_persist_fields(
         extractor_name=os.getenv("AI_PROVIDER", "gemini_multimodal") if not pre_extracted_fields else "pre_extracted",
         extractor_version="1.0", # hardcoded for now, could be dynamic based on models
         status="completed",
-        supersedes_run_id=previous_run_id
+        supersedes_run_id=previous_run_id,
+        document_version=document.document_version
     )
     db.add(new_run)
     db.flush()

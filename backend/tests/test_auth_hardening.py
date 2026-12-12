@@ -104,3 +104,38 @@ def test_refresh_token_rotation_and_reuse():
     resp = c.post("/api/v1/auth/refresh")
     assert resp.status_code == 401
     assert "revoked" in resp.json()["detail"].lower()
+
+def test_dev_secret_fails_in_prod():
+    import os
+    import subprocess
+    import sys
+    
+    # Create a simple python script to simulate prod environment
+    script = """
+import os
+import sys
+from pydantic import BaseModel
+# We import security which should raise ValueError
+os.environ["DEV_MODE"] = "false"
+os.environ["SECRET_KEY"] = "clinical_platform_secret_key_for_jwt_auth_2026"
+try:
+    from app.core import security
+    print("Success")
+    sys.exit(0)
+except ValueError as e:
+    if "fallback secret cannot be used in production mode" in str(e):
+        sys.exit(1)
+    sys.exit(2)
+"""
+    env = os.environ.copy()
+    env["DEV_MODE"] = "false"
+    env["SECRET_KEY"] = "clinical_platform_secret_key_for_jwt_auth_2026"
+    
+    result = subprocess.run(
+        [sys.executable, "-c", script], 
+        env=env,
+        capture_output=True
+    )
+    
+    assert result.returncode == 1, f"Expected ValueError for fallback secret, got {result.returncode}. stderr: {result.stderr.decode()}"
+

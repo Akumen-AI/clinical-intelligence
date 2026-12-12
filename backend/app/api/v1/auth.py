@@ -16,8 +16,17 @@ from app.core.security import (
     get_current_user,
     SECRET_KEY,
     ALGORITHM,
-    REFRESH_TOKEN_EXPIRE_DAYS
+    REFRESH_TOKEN_EXPIRE_DAYS,
+    ACCESS_TOKEN_EXPIRE_MINUTES,
 )
+from app.config import settings
+
+
+def _set_auth_cookies(response: Response, access_token: str, refresh_token: str) -> None:
+    """Issue HttpOnly auth cookies. ``COOKIE_SECURE=false`` only for plain-HTTP local dev."""
+    common = dict(httponly=True, secure=settings.COOKIE_SECURE, samesite="lax")
+    response.set_cookie(key="access_token", value=access_token, max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60, **common)
+    response.set_cookie(key="refresh_token", value=refresh_token, max_age=REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60, **common)
 
 from app.core.rate_limit import limiter
 
@@ -37,7 +46,20 @@ def login(login_data: LoginRequest, response: Response, request: Request, db: Se
     now = time.time()
 
     user = db.query(User).filter(User.email == login_data.email).first()
-    if not user or not user.password_hash or not verify_password(login_data.password, user.password_hash):
+    
+    # To avoid timing attacks, always hash a password
+    # This is a valid bcrypt hash created for "dummy"
+    dummy_hash = "$2b$12$IC/WyYgxqoDCjM0icEJTpuRJgI3p1NHdenjjl6Z8s6zBxbGawN2ce"
+    
+    if not user or not user.password_hash:
+        verify_password(login_data.password, dummy_hash)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password",
+        )
+        
+    # Disabled accounts get the same generic error as a bad password (no account enumeration).
+    if not verify_password(login_data.password, user.password_hash) or not getattr(user, "is_active", True):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -58,22 +80,7 @@ def login(login_data: LoginRequest, response: Response, request: Request, db: Se
     db.add(db_token)
     db.commit()
 
-    response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,
-        secure=True,
-        samesite="lax",
-        max_age=60*24*60 # 24 hours
-    )
-    response.set_cookie(
-        key="refresh_token",
-        value=refresh_token,
-        httponly=True,
-        secure=True,
-        samesite="lax",
-        max_age=REFRESH_TOKEN_EXPIRE_DAYS*24*60*60
-    )
+    _set_auth_cookies(response, access_token, refresh_token)
     
     return TokenResponse()
 
@@ -109,6 +116,13 @@ def refresh(request: Request, response: Response, db: Session = Depends(get_db))
             
         if expires_at < datetime.now(timezone.utc):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token expired")
+
+        # A disabled account must not be able to mint new tokens: revoke the whole family.
+        db_user = db.query(User).filter(User.id == db_token.user_id).first()
+        if not db_user or not getattr(db_user, "is_active", True):
+            db.query(RefreshToken).filter(RefreshToken.user_id == db_token.user_id).update({"revoked": True})
+            db.commit()
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or disabled")
             
         # Revoke the old token (rotation)
         db_token.revoked = True
@@ -126,22 +140,7 @@ def refresh(request: Request, response: Response, db: Session = Depends(get_db))
         db.add(new_db_token)
         db.commit()
         
-        response.set_cookie(
-            key="access_token",
-            value=access_token,
-            httponly=True,
-            secure=True,
-            samesite="lax",
-            max_age=60*24*60
-        )
-        response.set_cookie(
-            key="refresh_token",
-            value=new_refresh_token,
-            httponly=True,
-            secure=True,
-            samesite="lax",
-            max_age=REFRESH_TOKEN_EXPIRE_DAYS*24*60*60
-        )
+        _set_auth_cookies(response, access_token, new_refresh_token)
         return TokenResponse()
         
     except JWTError:

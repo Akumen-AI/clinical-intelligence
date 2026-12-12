@@ -111,13 +111,13 @@ def preprocess_document_file(raw_uri: str, filetype: str) -> tuple[str, int]:
     Performs image preprocessing on the file at raw_uri and saves it separately.
     Returns: (processed_relative_path, elapsed_time_ms)
     """
-    backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    original_abspath = os.path.abspath(os.path.join(backend_dir, raw_uri))
+    from app.utils.paths import resolve_storage_path
+    original_abspath = resolve_storage_path(raw_uri)
     
     basename = os.path.basename(original_abspath)
     processed_filename = f"processed_{basename}"
     processed_relative_path = "uploads/" + processed_filename
-    processed_abspath = os.path.abspath(os.path.join(backend_dir, processed_relative_path))
+    processed_abspath = resolve_storage_path(processed_relative_path)
     
     start_time = time.perf_counter()
     
@@ -132,7 +132,7 @@ def preprocess_document_file(raw_uri: str, filetype: str) -> tuple[str, int]:
         name_without_ext = os.path.splitext(processed_filename)[0]
         processed_filename = name_without_ext + ".png"
         processed_relative_path = "uploads/" + processed_filename
-        processed_abspath = os.path.abspath(os.path.join(backend_dir, processed_relative_path))
+        processed_abspath = resolve_storage_path(processed_relative_path)
         
         doc = fitz.open(original_abspath)
         page_images = []

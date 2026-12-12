@@ -1,5 +1,6 @@
-import { NavLink } from 'react-router-dom';
-import { useAuth } from '../contexts/AuthContext';
+import { NavLink, useLocation } from 'react-router-dom';
+import { useAuth } from '../contexts/useAuth';
+import { RBAC_MATRIX } from '../utils/rbac';
 import { 
   Activity, 
   ClipboardCheck, 
@@ -11,26 +12,13 @@ import {
   BarChart2
 } from 'lucide-react';
 
-// Source of truth mapping route keys to allowed roles, reflecting backend rbac.py
-export const RBAC_MATRIX = {
-  intake: ['doctor', 'nurse', 'hospital_admin'],
-  review: ['doctor', 'nurse', 'hospital_admin'],
-  canonical: ['doctor', 'nurse', 'hospital_admin'],
-  patients: ['doctor', 'nurse', 'hospital_admin'],
-  patientDashboard: ['doctor', 'hospital_admin'],
-  dashboards: ['hospital_admin', 'department_head'],
-  policyChat: ['doctor', 'nurse', 'hospital_admin'],
-  policyUpload: ['hospital_admin', 'it', 'compliance'],
-  patientQA: ['doctor'],
-  reports: ['doctor', 'hospital_admin'],
-};
-
 const hasAccess = (role, routeKey) => {
   return RBAC_MATRIX[routeKey]?.includes(role.toLowerCase());
 };
 
 export default function Sidebar() {
   const { user, logout } = useAuth();
+  const location = useLocation();
 
   if (!user) return null;
 
@@ -62,7 +50,7 @@ export default function Sidebar() {
         )}
         
         {hasAccess(user.role, 'patients') && (
-          <NavLink to="/patients" className={({ isActive }) => `sidebar-link ${isActive || window.location.pathname.startsWith('/patients/') ? 'active' : ''}`}>
+          <NavLink to="/patients" className={({ isActive }) => `sidebar-link ${isActive || location.pathname.startsWith('/patients/') ? 'active' : ''}`}>
             <Users size={18} />
             <span>Patients</span>
           </NavLink>

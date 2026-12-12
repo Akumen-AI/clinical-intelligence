@@ -23,6 +23,11 @@ from app.models.extracted_field import ExtractedField
 from app.models.visit import Visit
 from app.services.dashboard_service import _coerce_date
 
+def _today() -> date:
+    """Indirection so tests can pin the reference date for relative ranges."""
+    return date.today()
+
+
 try:
     from app.config import settings
 except ModuleNotFoundError:  # pragma: no cover - useful for isolated service tests
@@ -67,10 +72,10 @@ def _fallback_resolution(request: str) -> dict[str, Any]:
             filters["department"] = department.title()
             break
     if "this quarter" in text or "current quarter" in text:
-        filters["date_from"], filters["date_to"] = _quarter_range(date.today())
+        filters["date_from"], filters["date_to"] = _quarter_range(_today())
     elif "last 30 days" in text:
-        filters["date_from"] = (date.today() - timedelta(days=30)).isoformat()
-        filters["date_to"] = date.today().isoformat()
+        filters["date_from"] = (_today() - timedelta(days=30)).isoformat()
+        filters["date_to"] = _today().isoformat()
     if not filters and not ("this quarter" in text or "current quarter" in text or "last 30 days" in text):
         return {}
     return {"filters": filters, "chart_type": "bar"}
@@ -105,7 +110,7 @@ def _call_report_llm(request: str) -> dict[str, Any] | None:
 Return JSON only in this shape: {{"filters": {{...}}}}.
 Do not return SQL, code, chart types, tool calls, or any fields outside the allowed filter keys.
 Allowed filter keys: diagnosis_contains, icd10_code, snomed_code, medication_contains, rxnorm_code, loinc_code, department, date_from, date_to.
-Use only real clinical columns. Dates must be YYYY-MM-DD. Resolve relative dates using today's date: {date.today().isoformat()}.
+Use only real clinical columns. Dates must be YYYY-MM-DD. Resolve relative dates using today's date: {_today().isoformat()}.
 Request: {request}"""
     if os.getenv("REPORT_LLM_ENABLED", "1").lower() not in {"1", "true", "yes"}:
         return None
@@ -118,7 +123,7 @@ Request: {request}"""
             return _extract_json(response.text or "")
         model = os.getenv("REPORT_LLM_MODEL", settings.OLLAMA_MODEL)
         payload = json.dumps({"model": model, "stream": False, "prompt": prompt, "format": "json", "options": {"temperature": 0}}).encode()
-        req = urllib.request.Request(os.getenv("REPORT_LLM_URL", "http://localhost:11434/api/generate"), data=payload, headers={"Content-Type": "application/json"})
+        req = urllib.request.Request(os.getenv("REPORT_LLM_URL") or settings.report_llm_url, data=payload, headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=min(3, settings.OLLAMA_TIMEOUT)) as response:
             return _extract_json(json.loads(response.read().decode()).get("response", ""))
     except Exception:
@@ -158,13 +163,10 @@ def run_structured_query(db: Session, filters: dict[str, Any], current_user: Any
     
     # Enforce RBAC independently of LLM filters
     if current_user:
-        role = getattr(current_user, "role", None)
-        if role in ("doctor", "nurse", "UserRole.DOCTOR", "UserRole.NURSE"):
-            patient_access = getattr(current_user, "patient_access", []) or []
-            base = base.filter(Visit.patient_id.in_(patient_access))
-        elif role in ("department_head", "UserRole.DEPARTMENT_HEAD"):
-            department_access = getattr(current_user, "department_access", []) or []
-            base = base.filter(Visit.department.in_(department_access))
+        from app.core.authorization import AuthorizationService
+        scope_filter = AuthorizationService.get_report_scope_filter(current_user, Visit.patient_id, Visit.department)
+        if scope_filter is not None:
+            base = base.filter(scope_filter)
             
     # Apply requested filters
     if filters.get("department"):

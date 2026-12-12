@@ -58,3 +58,11 @@ class VectorStoreProvider(ABC):
         Delete chunks matching filters within a scope.
         """
         pass
+
+    @abstractmethod
+    def replace_scope(self, scope: RetrievalScope, chunks: List[RAGChunk]) -> None:
+        """
+        Atomically replace every chunk in a scope (used for full re-ingestion).
+        """
+        pass
+

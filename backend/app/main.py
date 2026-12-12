@@ -1,18 +1,16 @@
 import os
 import sys
-from dotenv import load_dotenv
-
-# Load environment variables from .env file before anything else
-load_dotenv()
 
 # Ensure backend root directory is in python search path
 backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
+# Loads backend/.env (without overriding real environment variables) and validates settings.
+from app.config import settings
+
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
 from sqlalchemy import text
@@ -118,7 +116,7 @@ from alembic.script import ScriptDirectory
 from alembic.runtime.migration import MigrationContext
 
 def check_schema_status():
-    alembic_cfg = Config("alembic.ini")
+    alembic_cfg = Config(os.path.join(backend_dir, "alembic.ini"))
     script = ScriptDirectory.from_config(alembic_cfg)
     
     with engine.connect() as connection:
@@ -152,19 +150,14 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
-# Configure CORS for frontend access
-origins = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:3000"
-]
-
+# Configure CORS for frontend access (CORS_ORIGINS, comma-separated)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=origins,
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Total-Count", "X-Correlation-ID"],
 )
 
 app.add_middleware(CorrelationIdMiddleware)
@@ -194,14 +187,31 @@ app.include_router(completeness_router, prefix="/api/v1", dependencies=[Depends(
 async def compliance_violation_handler(request, exc):
     return JSONResponse(status_code=422, content={"detail": str(exc)})
 
+# Built SPA (`npm run build` → backend/app/static, Vite base "/ui/"). Served at /ui/*.
 static_dir = os.path.join(os.path.dirname(__file__), "static")
-if os.path.exists(static_dir):
-    app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+def _spa_index():
+    ui_path = os.path.join(static_dir, "index.html")
+    if not os.path.isfile(ui_path):
+        return JSONResponse(
+            status_code=404,
+            content={"detail": "Frontend not built. Run `npm run build` in frontend/ or use the Vite dev server."},
+        )
+    return FileResponse(ui_path)
 
 @app.get("/ui", include_in_schema=False)
 async def serve_ui():
-    ui_path = os.path.join(static_dir, "index.html")
-    return FileResponse(ui_path)
+    return _spa_index()
+
+@app.get("/ui/{full_path:path}", include_in_schema=False)
+async def serve_ui_route(full_path: str):
+    # Real files (assets/*.js, *.css, images) are served as-is; anything else is a
+    # client-side route (e.g. /ui/patients/123/dashboard) and gets index.html.
+    root = os.path.realpath(static_dir)
+    candidate = os.path.realpath(os.path.join(root, full_path))
+    if candidate.startswith(root + os.sep) and os.path.isfile(candidate):
+        return FileResponse(candidate)
+    return _spa_index()
 
 @app.get("/api/v1/health", tags=["Health Check"])
 async def health():
@@ -225,13 +235,16 @@ async def readiness():
 
 @app.get("/api/v1/health/queue", tags=["Health Check"])
 async def queue_health():
+    from app.celery_app import is_eager
+    if is_eager():
+        # No broker in eager mode: jobs run in the API process and are not durable.
+        return {"status": "healthy", "mode": "eager", "queue_length": 0}
     try:
         import redis
-        import os
-        r = redis.Redis.from_url(os.getenv("CELERY_BROKER_URL", "redis://localhost:6379/0"))
-        # Using Celery's default queue name 'celery'
+        r = redis.Redis.from_url(settings.CELERY_BROKER_URL, socket_connect_timeout=2)
+        # Celery's default queue name is 'celery'
         q_len = r.llen("celery")
-        return {"status": "healthy", "queue_length": q_len}
+        return {"status": "healthy", "mode": "broker", "queue_length": q_len}
     except Exception as e:
         logger.error("queue_health_failure", error=str(e))
         return JSONResponse(status_code=503, content={"status": "unhealthy", "queue": "failed"})

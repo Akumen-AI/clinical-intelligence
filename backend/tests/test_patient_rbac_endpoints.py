@@ -84,7 +84,56 @@ def test_doctor_denied_out_of_scope_patient(db_session: Session, test_patient):
     assert res.status_code == 403
     
     # 3. POST /patients/{id}/ask
-    res = client.post(f"/api/v1/patients/{test_patient.patient_id}/ask", json={"question": "What is the diagnosis?"})
+    res = client.post(f"/api/v1/patients/{test_patient.patient_id}/ask", json={"question": "What is the diagnosis?", "conversation_id": "test"})
+    assert res.status_code == 403
+
+def test_doctor_cross_patient_leakage(db_session: Session, test_patient, test_document):
+    # Doctor with access to 'patient-A' trying to access 'test_patient' (Patient B)
+    client = get_auth_client(db_session, UserRole.DOCTOR, patient_access=["other-patient-id"])
+    
+    # - Doctor with patient A tries to read patient B document
+    res = client.get(f"/api/v1/documents/{test_document.document_id}")
+    assert res.status_code == 403
+    
+    # - Doctor tries to download patient B document
+    res = client.get(f"/api/v1/documents/{test_document.document_id}/file")
+    assert res.status_code == 403
+    
+    # - Doctor tries to create note for patient B
+    res = client.post("/api/v1/notes", json={"patient_id": test_patient.patient_id, "content": "Note"})
+    assert res.status_code == 403
+    
+    # - Doctor tries to call completeness for patient B
+    res = client.post("/api/v1/completeness/check?department_id=00000000-0000-0000-0000-000000000000", json={"patient_id": test_patient.patient_id, "complaint_type": "Chest Pain"})
+    assert res.status_code == 403
+    
+    # - Doctor tries to generate report covering patient B
+    res = client.post("/api/v1/reports/generate", json={"nl_query": f"patients with {test_patient.patient_id}"})
+    # Will either be 422 (parse error) or 200 with NO data for patient B
+    if res.status_code == 200:
+        data = res.json().get("data", [])
+        assert len(data) == 0, "Doctor generated report including unauthorized patient data"
+    
+    # - unauthorized user tries to link document to patient B
+    res = client.post(f"/api/v1/documents/{test_document.document_id}/link-patient", json={"patient_id": test_patient.patient_id, "create_new": False})
+    assert res.status_code == 403
+    
+    # - unauthorized user tries patient-specific audit lookup
+    res = client.get(f"/api/v1/audit-log/patient/{test_patient.patient_id}")
+    assert res.status_code == 403
+
+def test_unauthorized_duplicate_merge(db_session: Session, test_patient):
+    client = get_auth_client(db_session, UserRole.HOSPITAL_ADMIN, patient_access=[])
+    # create flag
+    from app.models.patient_duplicate_flag import PatientDuplicateFlag
+    import uuid
+    flag_id = str(uuid.uuid4())
+    flag = PatientDuplicateFlag(id=flag_id, patient_a_id=test_patient.patient_id, patient_b_id=test_patient.patient_id, similarity_score=0.9, match_reasons=[])
+    db_session.add(flag)
+    db_session.commit()
+    
+    client_doc = get_auth_client(db_session, UserRole.DOCTOR, patient_access=["other-patient-id"])
+    res = client_doc.post(f"/api/v1/duplicates/{flag_id}/merge", json={"keep_patient_id": test_patient.patient_id})
     assert res.status_code == 403
 
 def test_doctor_permitted_in_scope_patient(db_session: Session, test_patient):

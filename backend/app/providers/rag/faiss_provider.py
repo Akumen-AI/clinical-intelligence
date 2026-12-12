@@ -3,13 +3,30 @@ import numpy as np
 from typing import Any, Dict, List, Optional
 import os
 import pickle
+from contextlib import contextmanager
+
+try:  # POSIX advisory locks; Windows dev falls back to in-process only.
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None
 
 from .base import VectorStoreProvider, RAGChunk, RetrievalScope
 
 class FaissVectorStoreProvider(VectorStoreProvider):
-    def __init__(self, data_dir: str = "data/vector_store"):
+    """FAISS index + pickled chunk metadata, one file per retrieval scope.
+
+    The API process and Celery workers each hold their own in-memory copy. Before every
+    read the on-disk file's mtime is checked, so chunks written by a worker become
+    visible to the API without a restart.
+    """
+
+    def __init__(self, data_dir: Optional[str] = None):
+        if data_dir is None:
+            from app.config import settings
+            data_dir = settings.VECTOR_STORE_DIR
         self.data_dir = data_dir
         os.makedirs(self.data_dir, exist_ok=True)
+        self._mtimes: Dict[RetrievalScope, tuple] = {}
         
         # A dictionary mapping scope -> FAISS index
         self.indexes: Dict[RetrievalScope, faiss.Index] = {}
@@ -24,18 +41,55 @@ class FaissVectorStoreProvider(VectorStoreProvider):
     def _get_path(self, scope: RetrievalScope) -> str:
         return os.path.join(self.data_dir, f"{scope.value}_store.pkl")
 
+    @contextmanager
+    def _write_lock(self, scope: RetrievalScope):
+        """Serialize read-modify-write across processes (API + several Celery workers
+        share one store on disk). Inside the lock we always re-read the latest file, so
+        concurrent writers never overwrite each other's chunks."""
+        if fcntl is None:
+            yield
+            return
+        with open(self._get_path(scope) + ".lock", "a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
     def _load(self):
         for scope in RetrievalScope:
-            path = self._get_path(scope)
-            if os.path.exists(path):
-                with open(path, "rb") as f:
-                    self.chunks_store[scope] = pickle.load(f)
-            self._rebuild_index(scope)
+            self._load_scope(scope)
+
+    def _load_scope(self, scope: RetrievalScope):
+        path = self._get_path(scope)
+        if os.path.exists(path):
+            with open(path, "rb") as f:
+                self.chunks_store[scope] = pickle.load(f)
+            self._mtimes[scope] = self._fingerprint(path)
+        self._rebuild_index(scope)
+
+    @staticmethod
+    def _fingerprint(path: str):
+        st = os.stat(path)
+        return (st.st_mtime_ns, st.st_size)
+
+    def _refresh_if_stale(self, scope: RetrievalScope):
+        path = self._get_path(scope)
+        try:
+            fingerprint = self._fingerprint(path)
+        except OSError:
+            return
+        if fingerprint != self._mtimes.get(scope):
+            self._load_scope(scope)
 
     def _save(self, scope: RetrievalScope):
         path = self._get_path(scope)
-        with open(path, "wb") as f:
+        tmp_path = f"{path}.tmp"
+        # Atomic replace so a concurrent reader never sees a half-written file.
+        with open(tmp_path, "wb") as f:
             pickle.dump(self.chunks_store[scope], f)
+        os.replace(tmp_path, path)
+        self._mtimes[scope] = self._fingerprint(path)
 
     def _rebuild_index(self, scope: RetrievalScope):
         chunks = self.chunks_store[scope]
@@ -61,12 +115,25 @@ class FaissVectorStoreProvider(VectorStoreProvider):
         for c in chunks:
             if not c.embedding:
                 raise ValueError("Chunk must have an embedding to be added to the vector store.")
-                
-        self.chunks_store[scope].extend(chunks)
-        self._rebuild_index(scope)
-        self._save(scope)
+
+        with self._write_lock(scope):
+            self._load_scope(scope)  # always start from the latest on-disk state
+            self.chunks_store[scope].extend(chunks)
+            self._rebuild_index(scope)
+            self._save(scope)
+
+    def replace_scope(self, scope: RetrievalScope, chunks: List[RAGChunk]) -> None:
+        """Atomically replace every chunk in a scope (full re-ingestion)."""
+        for c in chunks:
+            if not c.embedding:
+                raise ValueError("Chunk must have an embedding to be added to the vector store.")
+        with self._write_lock(scope):
+            self.chunks_store[scope] = list(chunks)
+            self._rebuild_index(scope)
+            self._save(scope)
 
     def search(self, scope: RetrievalScope, query_vector: List[float], top_k: int, filters: Optional[Dict[str, Any]] = None) -> List[RAGChunk]:
+        self._refresh_if_stale(scope)
         index = self.indexes.get(scope)
         if not index or index.ntotal == 0:
             return []
@@ -109,22 +176,23 @@ class FaissVectorStoreProvider(VectorStoreProvider):
     def delete_chunks(self, scope: RetrievalScope, filters: Dict[str, Any]) -> None:
         if not filters:
             return
-            
-        original_len = len(self.chunks_store[scope])
-        
-        # Keep chunks that DO NOT match the filters
-        new_chunks = []
-        for chunk in self.chunks_store[scope]:
-            match = True
-            for k, v in filters.items():
-                if chunk.metadata.get(k) != v:
-                    match = False
-                    break
-            if not match:
-                new_chunks.append(chunk)
-                
-        if len(new_chunks) != original_len:
-            self.chunks_store[scope] = new_chunks
-            self._rebuild_index(scope)
-            self._save(scope)
 
+        with self._write_lock(scope):
+            self._load_scope(scope)  # always start from the latest on-disk state
+            original_len = len(self.chunks_store[scope])
+
+            # Keep chunks that DO NOT match the filters
+            new_chunks = []
+            for chunk in self.chunks_store[scope]:
+                match = True
+                for k, v in filters.items():
+                    if chunk.metadata.get(k) != v:
+                        match = False
+                        break
+                if not match:
+                    new_chunks.append(chunk)
+
+            if len(new_chunks) != original_len:
+                self.chunks_store[scope] = new_chunks
+                self._rebuild_index(scope)
+                self._save(scope)

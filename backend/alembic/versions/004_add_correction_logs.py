@@ -20,8 +20,9 @@ def upgrade():
     op.create_table(
         'correction_logs',
         sa.Column('id', sa.UUID(), nullable=False, primary_key=True),
-        sa.Column('extracted_field_id', sa.UUID(), sa.ForeignKey('extracted_fields.field_id', ondelete='CASCADE'), nullable=False),
-        sa.Column('document_id', sa.UUID(), sa.ForeignKey('documents.document_id', ondelete='CASCADE'), nullable=False),
+        # Must match the String(36) primary keys they reference (UUID here broke PostgreSQL).
+        sa.Column('extracted_field_id', sa.String(length=36), sa.ForeignKey('extracted_fields.field_id', ondelete='CASCADE'), nullable=False),
+        sa.Column('document_id', sa.String(length=36), sa.ForeignKey('documents.document_id', ondelete='CASCADE'), nullable=False),
         sa.Column('action', sa.String(length=10), nullable=False),
         sa.Column('before_value', sa.Text(), nullable=True),
         sa.Column('after_value', sa.Text(), nullable=True),

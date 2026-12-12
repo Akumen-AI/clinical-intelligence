@@ -144,7 +144,8 @@ def test_t7_doctor_role_calling_completeness_check_allowed(db_session, client):
     db_session.add(p)
     db_session.commit()
 
-    token = create_access_token({"sub": str(uuid.uuid4()), "role": "doctor", "email": "doctor@clinic.org"})
+    # The doctor must be assigned to the patient (record-level authorization).
+    token = create_access_token({"sub": str(uuid.uuid4()), "role": "doctor", "email": "doctor@clinic.org", "patient_access": [p_id]})
     headers = {"Authorization": f"Bearer {token}"}
 
     resp = client.post(

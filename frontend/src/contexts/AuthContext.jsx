@@ -1,8 +1,7 @@
 import PropTypes from 'prop-types';
-import { createContext, useContext, useState, useEffect } from 'react';
-import apiClient from '../api/client';
-
-const AuthContext = createContext(null);
+import { useState, useEffect } from 'react';
+import { AuthContext } from './useAuth';
+import apiClient, { loginPath } from '../api/client';
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -36,7 +35,7 @@ export const AuthProvider = ({ children }) => {
       console.error("Logout failed", e);
     } finally {
       setUser(null);
-      window.location.href = '/login';
+      window.location.assign(loginPath());
     }
   };
 
@@ -46,7 +45,5 @@ export const AuthProvider = ({ children }) => {
     </AuthContext.Provider>
   );
 };
-
-export const useAuth = () => useContext(AuthContext);
 
 AuthProvider.propTypes = { children: PropTypes.any };

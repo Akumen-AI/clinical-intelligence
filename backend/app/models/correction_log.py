@@ -6,6 +6,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base
+from app.models.audit_log import GUID
 
 class CorrectionLog(Base):
     __tablename__ = "correction_logs"
@@ -14,8 +15,9 @@ class CorrectionLog(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    extracted_field_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("extracted_fields.field_id", ondelete="CASCADE"), nullable=False)
-    document_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("documents.document_id", ondelete="CASCADE"), nullable=False)
+    # String(36) like the extracted_fields/documents primary keys they reference.
+    extracted_field_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("extracted_fields.field_id", ondelete="CASCADE"), nullable=False)
+    document_id: Mapped[uuid.UUID] = mapped_column(GUID, ForeignKey("documents.document_id", ondelete="CASCADE"), nullable=False)
     action: Mapped[str] = mapped_column(String(10), nullable=False)
     before_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     after_value: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -23,8 +23,8 @@ _CONNECT_TIMEOUT = 10
 
 
 class OllamaFieldExtractor(ClinicalFieldExtractor):
-    def __init__(self, host: str = "http://localhost:11434", model: str = None):
-        self.host = host
+    def __init__(self, host: str = None, model: str = None):
+        self.host = (host or settings.OLLAMA_HOST).rstrip("/")
         self.model = model or settings.OLLAMA_MODEL
         self._fallback_extractor = RuleBasedFieldExtractor()
 

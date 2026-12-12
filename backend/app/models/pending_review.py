@@ -7,6 +7,7 @@ from sqlalchemy import (
     Enum as SQLEnum,
     Float,
     ForeignKey,
+    Integer,
     String,
     Text,
 )
@@ -44,6 +45,11 @@ class PendingReview(Base):
     )
     reviewer_id = Column(String(36), nullable=True)
     reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    # Claim lock: a reviewer must hold the claim to decide; claims expire (see review router).
+    claimed_by = Column(String(36), nullable=True)
+    claimed_at = Column(DateTime(timezone=True), nullable=True)
+    # Optimistic-lock counter, incremented on every state change.
+    version = Column(Integer, nullable=False, default=1, server_default="1")
     created_at = Column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

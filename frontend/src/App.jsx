@@ -1,7 +1,7 @@
 import PropTypes from 'prop-types';
 import React from 'react';
-import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from './contexts/AuthContext';
+import { Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
+import { useAuth } from './contexts/useAuth';
 import LoginPage from './pages/LoginPage';
 import UploadPage from './pages/UploadPage';
 import ReviewQueuePage from './pages/ReviewQueuePage';
@@ -94,6 +94,12 @@ const ProtectedRoute = ({ children }) => {
 
 ProtectedRoute.propTypes = { children: PropTypes.any };
 
+// /patients/:patientId → /patients/:patientId/dashboard (forwarding the real id).
+const PatientIndexRedirect = () => {
+  const { patientId } = useParams();
+  return <Navigate to={`/patients/${patientId}/dashboard`} replace />;
+};
+
 function App() {
   return (
     <ErrorBoundary>
@@ -140,7 +146,7 @@ function App() {
           } />
           
           {/* Patient Details Redirection */}
-          <Route path="patients/:patientId" element={<Navigate to="/patients/:patientId/dashboard" replace />} />
+          <Route path="patients/:patientId" element={<PatientIndexRedirect />} />
           
           <Route path="patients/:patientId/dashboard" element={
             <RoleProtectedRoute routeKey="patientDashboard">

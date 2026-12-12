@@ -152,9 +152,9 @@ def test_upload_image_and_preprocess(client):
     assert doc.processed_uri is not None
 
     # Construct paths and check existence
-    backend_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    original_path = os.path.join(backend_root, doc.raw_uri)
-    processed_path = os.path.join(backend_root, doc.processed_uri)
+    from app.utils.paths import resolve_storage_path
+    original_path = resolve_storage_path(doc.raw_uri)
+    processed_path = resolve_storage_path(doc.processed_uri)
 
     assert os.path.exists(original_path)
     assert os.path.exists(processed_path)
@@ -204,12 +204,15 @@ def test_invalid_document_type_forces_manual_review(client, mocker):
     doc_id = response.json()["accepted"][0]["document_id"]
     status_data = wait_for_document_processing(client, doc_id)
     
-    assert status_data["status"] in ("classified", "extracted", "unlinked")
+    assert status_data["status"] in ("classified", "extracted", "unlinked", "pending_review")
     assert status_data["document_type"] == "Pizza Receipt"
     assert status_data["needs_manual_review"] == True
 
-def test_delete_document_removes_files_from_uploads(client):
+def test_delete_document_is_soft_and_retains_source_file(client):
+    """DELETE hides the document everywhere but keeps the file, provenance and an audit entry."""
     import os
+    from app.models.audit_log import AuditLogEntry
+    from app.utils.paths import resolve_storage_path
     file_content = make_valid_pdf_bytes()
     files = [("files", ("delete_test.pdf", io.BytesIO(file_content), "application/pdf"))]
     upload_resp = client.post("/api/v1/documents/upload", files=files)
@@ -222,50 +225,48 @@ def test_delete_document_removes_files_from_uploads(client):
     from app.services import upload_service
     doc = upload_service.get_document_by_id(db, doc_id)
     assert doc is not None
-
-    backend_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    raw_path = os.path.join(backend_root, doc.raw_uri)
+    raw_path = resolve_storage_path(doc.raw_uri)
     assert os.path.exists(raw_path)
 
-    # Now delete via API (same endpoint used by UI)
     delete_resp = client.delete(f"/api/v1/documents/{doc_id}")
     assert delete_resp.status_code == 200
 
-    # Verify document is gone from DB
-    deleted_doc = upload_service.get_document_by_id(db, doc_id)
-    assert deleted_doc is None
+    # Hidden from every normal query and endpoint...
+    db.expire_all()
+    assert upload_service.get_document_by_id(db, doc_id) is None
+    assert client.get(f"/api/v1/documents/{doc_id}").status_code == 404
+    assert doc_id not in [d["document_id"] for d in client.get("/api/v1/documents").json()]
 
-    # Verify files are deleted from disk
-    assert not os.path.exists(raw_path)
-    if doc.processed_uri:
-        proc_path = os.path.join(backend_root, doc.processed_uri)
-        assert not os.path.exists(proc_path)
+    # ...but retained for records retention.
+    retained = upload_service.get_document_by_id(db, doc_id, include_deleted=True)
+    assert retained is not None and retained.deleted_at is not None
+    assert os.path.exists(raw_path)
 
-    # Verify no files with doc_id remain in uploads
-    upload_dir = upload_service.UPLOAD_DIR
-    matching = [f for f in os.listdir(upload_dir) if doc_id in f]
-    assert len(matching) == 0
+    audit = db.query(AuditLogEntry).filter(AuditLogEntry.action_type == "document_deleted").all()
+    assert any(e.target_entity == f"document:{doc_id}" for e in audit)
 
-def test_delete_all_documents_cleans_uploads_folder(client):
+    # Deleting again is a 404, not a second audit entry.
+    assert client.delete(f"/api/v1/documents/{doc_id}").status_code == 404
+
+
+def test_delete_all_documents_soft_deletes_everything(client):
     import os
     from app.services import upload_service
+    from app.utils.paths import resolve_storage_path
     file_content = make_valid_pdf_bytes()
-    files1 = [("files", ("batch_test1.pdf", io.BytesIO(file_content), "application/pdf"))]
-    files2 = [("files", ("batch_test2.pdf", io.BytesIO(file_content), "application/pdf"))]
-    client.post("/api/v1/documents/upload", files=files1)
-    client.post("/api/v1/documents/upload", files=files2)
+    ids = []
+    for name in ("batch_test1.pdf", "batch_test2.pdf"):
+        r = client.post("/api/v1/documents/upload", files=[("files", (name, io.BytesIO(file_content), "application/pdf"))])
+        ids.append(r.json()["accepted"][0]["document_id"])
 
-    # Also put an orphaned file in upload directory
-    orphan_path = os.path.join(upload_service.UPLOAD_DIR, "orphan_test_file.txt")
-    with open(orphan_path, "w") as f:
-        f.write("orphan")
-
-    # Delete all documents via API
     resp = client.delete("/api/v1/documents")
     assert resp.status_code == 200
+    assert resp.json()["count"] == 2
 
-    # Verify uploads directory only has .gitkeep
-    files_remaining = [f for f in os.listdir(upload_service.UPLOAD_DIR) if f != ".gitkeep"]
-    assert len(files_remaining) == 0
-
+    assert client.get("/api/v1/documents").json() == []
+    db = next(override_get_db())
+    for doc_id in ids:
+        retained = upload_service.get_document_by_id(db, doc_id, include_deleted=True)
+        assert retained.deleted_at is not None
+        assert os.path.exists(resolve_storage_path(retained.raw_uri))
 

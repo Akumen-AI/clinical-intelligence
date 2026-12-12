@@ -1,3 +1,31 @@
+# --- Hermetic test environment -------------------------------------------------------
+# Must run BEFORE any `app.*` import: settings are read at import time. Every path the
+# app writes to is redirected into a throwaway temp dir, and every network dependency
+# (Ollama, Gemini, Redis) points at an address that refuses instantly, so the suite never
+# touches tracked files, the developer's dev database, or a locally running model.
+import os
+import tempfile
+
+# Some tests `import tests.conftest`, which executes this module a second time under a
+# different name; reuse the same temp root so both copies share one database.
+_TEST_ROOT = os.environ.get("CLINICAL_TEST_ROOT") or tempfile.mkdtemp(prefix="clinical-tests-")
+os.environ["CLINICAL_TEST_ROOT"] = _TEST_ROOT
+os.environ.update({
+    "DEV_MODE": "true",
+    "SECRET_KEY": "test-only-secret-key-not-for-production",
+    "DATABASE_URL": f"sqlite:///{_TEST_ROOT}/test_clinical_platform.db",
+    "UPLOAD_DIR": os.path.join(_TEST_ROOT, "uploads"),
+    "VECTOR_STORE_DIR": os.path.join(_TEST_ROOT, "vector_store"),
+    "WATCHED_FOLDER_PATH": os.path.join(_TEST_ROOT, "scanner_intake"),
+    "CELERY_TASK_ALWAYS_EAGER": "true",
+    "CELERY_BROKER_URL": "redis://127.0.0.1:1/0",
+    "CELERY_RESULT_BACKEND": "cache+memory://",
+    "AI_PROVIDER": "ollama",
+    "OLLAMA_HOST": "http://127.0.0.1:9",
+    "GEMINI_API_KEY": "",
+    "CORS_ORIGINS": "http://localhost:5173",
+})
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
@@ -8,7 +36,7 @@ from app.models import *
 from app.database import Base, get_db
 from app.main import app
 
-SQLALCHEMY_DATABASE_URL = "sqlite:///./test_clinical_platform.db"
+SQLALCHEMY_DATABASE_URL = os.environ["DATABASE_URL"]
 
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL, 
@@ -187,8 +215,11 @@ def clear_vector_store():
     from app.providers.rag import get_vector_store
     from app.providers.rag.base import RetrievalScope
     vs = get_vector_store()
-    vs.chunks_store[RetrievalScope.PATIENT] = []
-    vs.chunks_store[RetrievalScope.POLICY] = []
-    vs._rebuild_index(RetrievalScope.PATIENT)
-    vs._rebuild_index(RetrievalScope.POLICY)
+    for scope in (RetrievalScope.PATIENT, RetrievalScope.POLICY):
+        path = vs._get_path(scope)
+        if os.path.exists(path):
+            os.remove(path)
+        vs.chunks_store[scope] = []
+        vs._mtimes.pop(scope, None)
+        vs._rebuild_index(scope)
     yield

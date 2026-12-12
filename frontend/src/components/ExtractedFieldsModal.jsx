@@ -18,6 +18,7 @@ import {
   Sparkles 
 } from 'lucide-react';
 import { fetchDocumentFields, extractDocumentFields, fetchDocumentFileBlob } from '../api';
+import useLatest from '../utils/useLatest';
 
 export default function ExtractedFieldsModal({ document: doc, onClose, onRefreshRequired }) {
   const [data, setData] = useState(null);
@@ -65,16 +66,19 @@ export default function ExtractedFieldsModal({ document: doc, onClose, onRefresh
     }
   };
 
+  const loadFieldsRef = useLatest(loadFields);
+  const onCloseRef = useLatest(onClose);
+
   useEffect(() => {
     if (!doc) return;
-    loadFields();
+    loadFieldsRef.current();
 
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [doc]);
+  }, [doc, loadFieldsRef, onCloseRef]);
 
 
 

@@ -6,47 +6,123 @@ on:
   pull_request:
     branches: [ "main" ]
 
+permissions:
+  contents: read
+
 jobs:
   backend-test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: "3.10"
-        cache: 'pip'
-        
-    - name: Install dependencies
-      run: |
-        cd backend
-        python -m pip install --upgrade pip
-        pip install -r requirements.txt
-        
-    - name: Test with pytest
-      run: |
-        cd backend
-        PYTHONPATH=. pytest tests/
+      - uses: actions/checkout@v4
 
-  frontend-lint:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install system libraries for OCR / imaging
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libgomp1
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      # The test suite is hermetic (tests/conftest.py sets DEV_MODE, a temp database,
+      # temp storage and unreachable AI/broker hosts), so no secrets are needed here.
+      - name: Test
+        run: python -m pytest -q
+
+  migrations-postgres:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: clinical
+          POSTGRES_PASSWORD: clinical
+          POSTGRES_DB: clinical
+        ports: [ "5432:5432" ]
+        options: >-
+          --health-cmd "pg_isready -U clinical"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DEV_MODE: "true"
+      DATABASE_URL: postgresql+psycopg://clinical:clinical@localhost:5432/clinical
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libgomp1
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Bootstrap a fresh PostgreSQL database to head
+        run: python -m app.db.migrate
+      - name: Models and migrations agree
+        run: alembic check
+      - name: Re-running migrations is a no-op
+        run: python -m app.db.migrate
+
+  migrations-sqlite:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DEV_MODE: "true"
+      DATABASE_URL: sqlite:///./ci-migrations.db
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0 libgomp1
+      - run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Full migration chain on a fresh SQLite database
+        run: alembic upgrade head
+      - name: Models and migrations agree
+        run: alembic check
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  docker-build:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: "18"
-        cache: 'npm'
-        cache-dependency-path: frontend/package.json
-        
-    - name: Install dependencies
-      run: |
-        cd frontend
-        npm ci
-        
-    - name: Run lint
-      run: |
-        cd frontend
-        npm run lint
+      - uses: actions/checkout@v4
+      - name: Build all images
+        env:
+          SECRET_KEY: ci-build-only-not-a-secret
+        run: docker compose build

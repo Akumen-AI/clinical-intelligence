@@ -23,7 +23,7 @@ def _wait_for_status(client, document_id: str, timeout: float = 5.0):
     deadline = time.time() + timeout
     while time.time() < deadline:
         response = client.get(f"/api/v1/documents/{document_id}/status")
-        if response.status_code == 200 and response.json().get("status") in ["classified", "extracted"]:
+        if response.status_code == 200 and response.json().get("status") in ["classified", "extracted", "pending_review"]:
             return
         time.sleep(0.05)
     raise AssertionError("document processing did not complete")
