@@ -12,6 +12,37 @@ from app.schemas.extracted_field import (
 )
 
 
+# A new section starts at a "Label:" line (letters only before the colon, so a
+# medication line such as "Metformin 500mg: with food" is not mistaken for one).
+_LABEL_LINE = re.compile(r"^\s*[A-Za-z][A-Za-z /.()&-]{1,40}:")
+
+
+def _section_body(text: str, labels: str) -> Optional[str]:
+    """Text after the first ``<label>:``, up to a blank line or the next ``Label:`` line.
+
+    Handles both "Diagnosis: Asthma" (same line) and a heading followed by item lines,
+    which is how most real documents are laid out (with blank lines between sections).
+    """
+    match = re.search(rf"(?:{labels})\s*[:\t][ \t]*", text, re.IGNORECASE)
+    if not match:
+        return None
+    rest = text[match.end():]
+    lines: List[str] = []
+    first = True
+    for line in rest.splitlines():
+        if not line.strip():
+            if lines:
+                break           # blank line after content ends the section
+            first = False
+            continue            # blank right after the heading: keep looking
+        if not first and _LABEL_LINE.match(line):
+            break               # next labelled section
+        lines.append(line.strip())
+        first = False
+    body = "\n".join(lines).strip()
+    return body or None
+
+
 class RuleBasedFieldExtractor(ClinicalFieldExtractor):
     """
     Deterministic rule and regex-based clinical field extractor.
@@ -82,7 +113,8 @@ class RuleBasedFieldExtractor(ClinicalFieldExtractor):
 
         # Look for Patient Name with colon or tab separation
         name_match = re.search(
-            r"(?:Patient(?:\s+Name)?|Pt(?:\s+Name)?|Name)\s*[:\t]\s*([A-Za-z\s,\.\'-]+?)(?:\t|\n|\r|DOB|Age|Gender|Sex|MRN|ID|Collection|Date|$)",
+            # Stop-words need word boundaries: without them "David" ends at "Dav" ("id").
+            r"(?:Patient(?:\s+Name)?|Pt(?:\s+Name)?|Name)\s*[:\t]\s*([A-Za-z\s,\.\'-]+?)(?:\t|\n|\r|\b(?:DOB|Age|Gender|Sex|MRN|ID|Collection|Date)\b|$)",
             text,
             re.IGNORECASE,
         )
@@ -173,6 +205,8 @@ class RuleBasedFieldExtractor(ClinicalFieldExtractor):
                     name = candidate
 
         if name:
+            # OCR often reads "Dr." as "Dr:" / "Dr;" / "Dr," on faxes and scans.
+            name = re.sub(r"^Dr\s*[:;,]\s*", "Dr. ", name)
             dept_match = re.search(r"Department\s*[:\t]\s*([^\t\n\r]+)", text, re.IGNORECASE)
             dept = dept_match.group(1).strip() if dept_match else None
             return PhysicianSchema(name=name, department=dept)
@@ -234,13 +268,8 @@ class RuleBasedFieldExtractor(ClinicalFieldExtractor):
         return None
 
     def _extract_diagnosis(self, text: str) -> Optional[List[DiagnosisItemSchema]]:
-        diag_section = re.search(
-            r"(?:Diagnosis|Diagnoses|Assessment|Impression|Primary\s*Diagnosis)\s*[:\t]\s*([^\n\r]+(?:\n[^\n\r]+)*?)(?=\n\s*(?:Medications|Discharge|Rx|Plan|Vitals|Orders|Procedures?|Signature|Doctor|Physician|$))",
-            text,
-            re.IGNORECASE,
-        )
-        if diag_section:
-            raw_text = diag_section.group(1).strip()
+        raw_text = _section_body(text, r"Primary\s*Diagnosis|Diagnoses|Diagnosis|Assessment|Impression")
+        if raw_text:
             items = []
             for line in raw_text.split("\n"):
                 line = re.sub(r"^[\-\*\d\.\s]+", "", line).strip()
@@ -264,13 +293,10 @@ class RuleBasedFieldExtractor(ClinicalFieldExtractor):
         return None
 
     def _extract_medications(self, text: str) -> Optional[List[MedicationItemSchema]]:
-        med_section = re.search(
-            r"(?:Medications|Rx|Prescription|Current\s*Medications|Discharge\s*Medications)\s*[:\t]\s*([^\n\r]+(?:\n[^\n\r]+)*?)(?=\n\s*(?:Instructions|Advice|Follow\s*up|Procedures?|Signature|Doctor|Physician|Lab|Tests|$))",
-            text,
-            re.IGNORECASE,
+        raw_text = _section_body(
+            text, r"Discharge\s*Medications|Current\s*Medications|Medications|Prescription|\bRx\b"
         )
-        if med_section:
-            raw_text = med_section.group(1).strip()
+        if raw_text:
             meds = []
             for line in raw_text.split("\n"):
                 line = re.sub(r"^[\-\*\d\.\s]+", "", line).strip()
@@ -428,26 +454,16 @@ class RuleBasedFieldExtractor(ClinicalFieldExtractor):
         return None
 
     def _extract_symptoms(self, text: str) -> Optional[List[str]]:
-        sym_match = re.search(
-            r"(?:Chief\s*Complaint|Symptoms|Presenting\s*Complaint)\s*[:\t]\s*([^\n\r]+(?:\n[^\n\r]+)*?)(?=\n\s*(?:Diagnosis|Assessment|Medications|Vitals|Orders|Procedures?|$))",
-            text,
-            re.IGNORECASE,
-        )
-        if sym_match:
-            raw = sym_match.group(1).strip()
+        raw = _section_body(text, r"Chief\s*Complaint|Presenting\s*Complaint|Symptoms")
+        if raw:
             items = [re.sub(r"^[\-\*\d\.\s]+", "", line).strip() for line in raw.split("\n") if line.strip()]
             if items:
                 return items
         return None
 
     def _extract_procedures(self, text: str) -> Optional[List[str]]:
-        proc_match = re.search(
-            r"(?:Procedures?|Interventions?|Surgeries)\s*[:\t]\s*([^\n\r]+(?:\n[^\n\r]+)*?)(?=\n\s*(?:Diagnosis|Assessment|Medications|Discharge|Rx|Plan|Vitals|Orders|Signature|$))",
-            text,
-            re.IGNORECASE,
-        )
-        if proc_match:
-            raw = proc_match.group(1).strip()
+        raw = _section_body(text, r"Procedures?|Interventions?|Surgeries")
+        if raw:
             items = [re.sub(r"^[\-\*\d\.\s]+", "", line).strip() for line in raw.split("\n") if line.strip()]
             if items:
                 return items

@@ -53,5 +53,34 @@ def seed_users():
     finally:
         db.close()
 
+def bootstrap_admin(email: str):
+    """Create (or reset) one hospital_admin with a temporary password that must be changed."""
+    from app.core.passwords import generate_temporary_password
+    db: Session = SessionLocal()
+    try:
+        temp = generate_temporary_password()
+        user = db.query(User).filter(User.email == email).first()
+        if user is None:
+            user = User(email=email, role=UserRole.HOSPITAL_ADMIN)
+            db.add(user)
+        user.role = UserRole.HOSPITAL_ADMIN
+        user.is_active = True
+        user.password_hash = get_password_hash(temp)
+        user.must_change_password = True
+        user.failed_login_count = 0
+        user.locked_until = None
+        db.commit()
+        print(f"Admin {email} ready. Temporary password (change at first login): {temp}")
+    finally:
+        db.close()
+
+
 if __name__ == "__main__":
-    seed_users()
+    import argparse
+    parser = argparse.ArgumentParser(description="Seed synthetic demo users, or bootstrap a real admin.")
+    parser.add_argument("--admin", metavar="EMAIL", help="create/reset a hospital_admin account (production bootstrap)")
+    args = parser.parse_args()
+    if args.admin:
+        bootstrap_admin(args.admin)
+    else:
+        seed_users()

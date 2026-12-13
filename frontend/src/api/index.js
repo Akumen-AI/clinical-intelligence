@@ -65,6 +65,11 @@ export const deleteDocument = async (documentId) => {
   return response.data;
 };
 
+export const reprocessDocument = async (documentId) => {
+  const response = await apiClient.post(`/documents/${documentId}/reprocess`);
+  return response.data;
+};
+
 export const deleteAllDocuments = async () => {
   const response = await apiClient.delete('/documents');
   return response.data;
@@ -129,6 +134,12 @@ export const fetchAllPendingReviews = async (documentId = null) => {
 /** Claim all pending items of a document for the current reviewer (409 if someone else holds it). */
 export const claimDocumentReview = async (documentId) => {
   const response = await apiClient.post(`/review/documents/${documentId}/claim`);
+  return response.data;
+};
+
+/** Approve every pending item of a claimed document at or above minConfidence. */
+export const approveAllDocumentReviews = async (documentId, minConfidence) => {
+  const response = await apiClient.post(`/review/documents/${documentId}/approve-all`, { min_confidence: minConfidence });
   return response.data;
 };
 
@@ -294,6 +305,45 @@ export const fetchCanonicalRecord = async (recordId) => {
   const response = await apiClient.get(`/canonical-records/${recordId}`);
   return response.data;
 };
+
+// ── Account ───────────────────────────────────────────────────
+
+export const changePassword = async (currentPassword, newPassword) => {
+  const { data } = await apiClient.post('/auth/change-password', {
+    current_password: currentPassword,
+    new_password: newPassword,
+  });
+  return data;
+};
+
+// ── User administration (hospital_admin) ──────────────────────────
+
+export const fetchUsers = async ({ search = null, role = null } = {}) => {
+  const params = {};
+  if (search) params.search = search;
+  if (role) params.role = role;
+  return fetchAllPages('/admin/users', params);
+};
+
+export const createUser = async (payload) => (await apiClient.post('/admin/users', payload)).data;
+export const updateUser = async (userId, payload) => (await apiClient.patch(`/admin/users/${userId}`, payload)).data;
+export const resetUserPassword = async (userId) => (await apiClient.post(`/admin/users/${userId}/reset-password`)).data;
+export const unlockUser = async (userId) => (await apiClient.post(`/admin/users/${userId}/unlock`)).data;
+export const grantPatientAccess = async (userId, patientId) =>
+  (await apiClient.post(`/admin/users/${userId}/patients/${patientId}`)).data;
+export const revokePatientAccess = async (userId, patientId) =>
+  (await apiClient.delete(`/admin/users/${userId}/patients/${patientId}`)).data;
+
+// ── Scheduled reports ─────────────────────────────────────────────
+
+export const fetchReportSchedules = async () => (await apiClient.get('/reports/schedules')).data;
+export const createReportSchedule = async (payload) => (await apiClient.post('/reports/schedules', payload)).data;
+export const updateReportSchedule = async (id, payload) => (await apiClient.patch(`/reports/schedules/${id}`, payload)).data;
+export const deleteReportSchedule = async (id) => apiClient.delete(`/reports/schedules/${id}`);
+export const runReportScheduleNow = async (id) => (await apiClient.post(`/reports/schedules/${id}/run`)).data;
+export const fetchReportRuns = async (scheduleId) =>
+  (await apiClient.get('/reports/runs', { params: scheduleId ? { schedule_id: scheduleId } : {} })).data;
+export const reportRunFileUrl = (runId) => `${API_BASE_URL.replace(/\/$/, '')}/reports/runs/${runId}/file`;
 
 // ── Notes ──────────────────────────────────────────────
 

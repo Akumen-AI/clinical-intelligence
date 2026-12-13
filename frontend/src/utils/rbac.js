@@ -10,5 +10,6 @@ export const RBAC_MATRIX = {
   policyChat: ['doctor', 'nurse', 'hospital_admin'],
   policyUpload: ['hospital_admin', 'it', 'compliance'],
   patientQA: ['doctor'],
-  reports: ['doctor', 'hospital_admin'],
+  reports: ['doctor', 'hospital_admin', 'department_head'],
+  admin: ['hospital_admin'],
 };

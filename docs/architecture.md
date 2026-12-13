@@ -38,7 +38,9 @@
 | Database | `backend/app/database.py`, `app/models/**`, `backend/alembic/` | SQLAlchemy 2.0. Alembic owns the schema, and the API refuses to start if the DB is not at head. |
 | Jobs | `backend/app/celery_app.py`, `app/tasks/**`, `app/tasks/dispatch.py` | Celery on Redis. `enqueue()` is the only way request handlers start background work. |
 | OCR / vision | `app/services/preprocessing_service.py`, `text_extraction_service.py`, `layout_detection_service.py` | OpenCV, PyMuPDF, PaddleOCR (in a spawned subprocess per page, with timeouts), LayoutParser (optional). |
-| AI providers | `app/services/classification/`, `app/services/extraction/`, `app/services/handwriting/`, `app/providers/rag/` | Ollama or Gemini, with deterministic fallbacks (rule-based extraction, `NullClassifier` → manual review, extractive policy answers). |
+| AI providers | `app/services/classification/`, `app/services/extraction/`, `app/services/handwriting/`, `app/providers/rag/` | Ollama or Gemini, with deterministic fallbacks: rule-based extraction, a keyword classifier (title-based, never guesses), and extractive policy answers. |
+| Observability | `app/core/observability.py`, `app/core/logging_config.py` | Prometheus `/metrics`, optional Sentry with PHI scrubbing, JSON logs. |
+| Housekeeping | `app/tasks/maintenance_tasks.py`, `app/tasks/report_tasks.py` | Stuck-document sweeper; scheduled report runs. |
 | Retrieval | `app/providers/rag/faiss_provider.py` | FAISS HNSW index per scope (`patient`, `policy`), persisted as pickles in `VECTOR_STORE_DIR`. |
 | Frontend | `frontend/src/**` | React 18 + Vite + Tailwind. All API calls go through `src/api/client.js`. |
 
@@ -56,7 +58,7 @@
 |---|---|
 | `PREPROCESSING` → `preprocessed` | Deskew, denoise and contrast; PDFs are rendered to PNG. This status also triggers layout detection. |
 | `classifying` | OCR (PyMuPDF text, or PaddleOCR). Low OCR confidence plus `GEMINI_API_KEY` routes to handwriting extraction. |
-| `classified` | LLM classification into Prescription, Lab Report, Discharge Summary, Referral, Admission Form or Unknown. |
+| `classified` | Classification into Prescription, Lab Report, Discharge Summary, Referral, Admission Form or Unknown. Uses the LLM, or the keyword classifier when no LLM is reachable. |
 | `extracting` | Field extraction plus confidence scoring, then `route_document_fields`. |
 | `extracted` / `unlinked` | Fields at or above `CONFIDENCE_THRESHOLD` go to `canonical_patient_records`; the rest go to `pending_review`. A document without a patient becomes `unlinked`, with a `patient_assignment` review item. |
 
@@ -72,7 +74,12 @@ End states (the UI stops polling at these):
 
 Transient failures retry with backoff (5 s, 10 s, 20 s). Every stage writes an audit entry carrying the uploader's id and the request's correlation id.
 
-**Write gate.** Nothing below the confidence threshold reaches the canonical record without a nurse's decision in the review queue.
+**Write gate.** These go to the review queue for a nurse's decision:
+* any field below the confidence threshold;
+* every field of a document that fails the trust gate (unknown or low-confidence classification);
+* every handwriting-extracted field.
+
+Absent fields are not queued. An OCR engine crash is retried and then ends `failed`, never "no text".
 
 When a document is linked to a patient, the reviewed fields and OCR text are indexed for patient RAG (`index_document_task`).
 
@@ -102,11 +109,13 @@ Workers use Celery's **threads** pool. OCR spawns a subprocess per page, which t
 |---|---|---|
 | `postgres` | postgres:16 | Database (volume `pgdata`) |
 | `redis` | redis:7 (AOF on) | Broker, results, locks |
-| `api` | `backend/Dockerfile` | Runs `python -m app.db.migrate` on start (`RUN_MIGRATIONS=true`), then uvicorn |
+| `api` | `backend/Dockerfile` (linux/amd64) | Runs `python -m app.db.migrate` on start (`RUN_MIGRATIONS=true`), then uvicorn |
 | `worker` | same image | `celery -A app.celery_app worker` |
 | `beat` | same image | `celery -A app.celery_app beat` |
 | `frontend` | `frontend/Dockerfile` | nginx with the built SPA. Proxies `/api` to `api:8000`. Published on `HTTP_PORT` (8080) |
 | `ollama` | ollama/ollama | Optional, `--profile ollama` |
+
+Optional: `caddy` (TLS, `docker-compose.prod.yml`), and `prometheus` + `grafana` (`--profile monitoring`).
 
 `api`, `worker` and `beat` share the `appdata` volume (`/data`: uploads, vector store, scanner intake, beat schedule) and the `models` volume (PaddleOCR model cache).
 

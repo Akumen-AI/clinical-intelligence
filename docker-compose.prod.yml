@@ -1,0 +1,86 @@
+# Production overrides. Use together with the base file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Requires in .env: SECRET_KEY, POSTGRES_PASSWORD, DOMAIN (public hostname for HTTPS).
+# Only Caddy (80/443) is published; nginx, the API, Postgres and Redis stay internal.
+
+x-prod-logging: &prod-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-prod-backend-env: &prod-backend-env
+  DEV_MODE: "false"
+  COOKIE_SECURE: "true"
+  CORS_ORIGINS: https://${DOMAIN:?Set DOMAIN in .env}
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-clinical}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-clinical}
+
+services:
+  postgres:
+    restart: always
+    logging: *prod-logging
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    deploy:
+      resources:
+        limits: { memory: 1g }
+
+  redis:
+    restart: always
+    logging: *prod-logging
+    deploy:
+      resources:
+        limits: { memory: 256m }
+
+  api:
+    restart: always
+    logging: *prod-logging
+    environment:
+      <<: *prod-backend-env
+      RUN_MIGRATIONS: "true"
+    deploy:
+      resources:
+        limits: { memory: 2g }
+
+  worker:
+    restart: always
+    logging: *prod-logging
+    environment:
+      <<: *prod-backend-env
+    deploy:
+      resources:
+        # OCR (PaddleOCR subprocess per page) is the memory-heavy part.
+        limits: { memory: 4g }
+
+  beat:
+    restart: always
+    logging: *prod-logging
+    environment:
+      <<: *prod-backend-env
+
+  frontend:
+    restart: always
+    logging: *prod-logging
+    ports: !reset []
+
+  caddy:
+    image: caddy:2-alpine
+    restart: always
+    logging: *prod-logging
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+
+volumes:
+  caddy_data:
+  caddy_config:

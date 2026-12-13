@@ -3,7 +3,7 @@ import time
 import gc
 import cv2
 import numpy as np
-import fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF
 
 # Ensure OpenCV doesn't starve the OS by capping its thread pool
 cv2.setNumThreads(2)

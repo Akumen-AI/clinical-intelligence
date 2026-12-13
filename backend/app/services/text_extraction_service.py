@@ -29,7 +29,7 @@ import gc
 import queue
 import tempfile
 import multiprocessing
-import fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF
 
 # Ensure threading in parent and worker processes is compatible with OpenBLAS
 # (OpenBLAS on macOS Apple Silicon requires OMP_NUM_THREADS=1 to prevent deadlocks)
@@ -310,7 +310,7 @@ def _run_paddle_ocr_subprocess(image_paths: list, timeout: int = _OCR_SUBPROCESS
     process.join(timeout=timeout)
 
     if process.is_alive():
-        logger.info(f"[Text Extraction] OCR subprocess timed out after {timeout}s. Terminating.")
+        logger.warning(f"[Text Extraction] OCR subprocess timed out after {timeout}s. Terminating.")
         process.terminate()
         process.join(timeout=5)
         if process.is_alive():
@@ -318,16 +318,30 @@ def _run_paddle_ocr_subprocess(image_paths: list, timeout: int = _OCR_SUBPROCESS
             process.join(timeout=5)
         return [""] * len(image_paths)
 
+    results = _collect_ocr_result(process, result_queue, "")
+    return results if results is not None else [""] * len(image_paths)
+
+
+class OCREngineError(RuntimeError):
+    """The OCR subprocess crashed (as opposed to finding no text). Retry / fail loudly."""
+
+
+def _collect_ocr_result(process, result_queue, label: str):
+    """Read the subprocess result, distinguishing 'no text' from 'the engine died'."""
     try:
         results = result_queue.get(timeout=5)
-        logger.info(f"[Text Extraction] OCR subprocess completed successfully.")
+        logger.info(f"[Text Extraction] OCR subprocess{label} completed successfully.")
         return results
     except queue.Empty:
-        logger.info("[Text Extraction] OCR subprocess returned no result.")
+        if process.exitcode not in (0, None):
+            logger.error(f"[Text Extraction] OCR subprocess{label} crashed with exit code {process.exitcode}.")
+            raise OCREngineError(f"OCR engine crashed (exit code {process.exitcode}); see worker logs")
+        logger.warning(f"[Text Extraction] OCR subprocess{label} returned no result.")
+    except OCREngineError:
+        raise
     except Exception as e:
-        logger.info(f"[Text Extraction] Failed to read OCR subprocess result: {e}")
-
-    return [""] * len(image_paths)
+        logger.error(f"[Text Extraction] Failed to read OCR subprocess{label} result: {e}")
+    return None
 
 
 def _extract_text_with_paddle(image_path: str) -> str:
@@ -419,8 +433,10 @@ def _ocr_pdf_pages(abs_path: str) -> str:
                 except OSError:
                     pass
 
+    except OCREngineError:
+        raise
     except Exception as e:
-        logger.info(f"[Text Extraction] OCR of scanned PDF failed: {e}")
+        logger.error(f"[Text Extraction] OCR of scanned PDF failed: {e}")
         return ""
 
 
@@ -571,7 +587,7 @@ def _run_paddle_ocr_subprocess_with_scores(
     process.join(timeout=timeout)
 
     if process.is_alive():
-        logger.info(f"[Text Extraction] OCR subprocess timed out after {timeout}s. Terminating.")
+        logger.warning(f"[Text Extraction] OCR subprocess timed out after {timeout}s. Terminating.")
         process.terminate()
         process.join(timeout=5)
         if process.is_alive():
@@ -579,16 +595,8 @@ def _run_paddle_ocr_subprocess_with_scores(
             process.join(timeout=5)
         return [{"text": "", "scores": []}] * len(image_paths)
 
-    try:
-        results = result_queue.get(timeout=5)
-        logger.info(f"[Text Extraction] OCR subprocess (with scores) completed successfully.")
-        return results
-    except queue.Empty:
-        logger.info("[Text Extraction] OCR subprocess returned no result.")
-    except Exception as e:
-        logger.info(f"[Text Extraction] Failed to read OCR subprocess result: {e}")
-
-    return [{"text": "", "scores": []}] * len(image_paths)
+    results = _collect_ocr_result(process, result_queue, " (with scores)")
+    return results if results is not None else [{"text": "", "scores": []}] * len(image_paths)
 
 
 def extract_text_with_confidence(
@@ -707,6 +715,8 @@ def _ocr_pdf_pages_with_scores(abs_path: str) -> Tuple[str, List[float]]:
                 except OSError:
                     pass
 
+    except OCREngineError:
+        raise
     except Exception as e:
-        logger.info(f"[Text Extraction] OCR of scanned PDF (with scores) failed: {e}")
+        logger.error(f"[Text Extraction] OCR of scanned PDF (with scores) failed: {e}")
         return "", []

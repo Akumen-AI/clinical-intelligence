@@ -17,7 +17,10 @@ Relative paths are resolved against `backend/`, not the current directory. That 
 | `DEV_MODE` | `false` | `true` allows a built-in development JWT secret and makes jobs run eagerly by default. **Never in production.** |
 | `SECRET_KEY` | (empty) | JWT signing key. Required unless `DEV_MODE=true`. Startup fails if it is missing, or if it equals the dev secret while `DEV_MODE` is off. |
 | `COOKIE_SECURE` | `true` | `Secure` flag on auth cookies. Browsers accept Secure cookies on `http://localhost`. Set `false` only for plain-HTTP access via another hostname. |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `1440` | Access-token lifetime. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | Access-token lifetime. The SPA refreshes transparently. |
+| `LOGIN_MAX_FAILED_ATTEMPTS` | `5` | Consecutive wrong passwords before the account locks. |
+| `LOGIN_LOCKOUT_MINUTES` | `15` | Lock duration. Admins can unlock earlier. |
+| `CSRF_PROTECTION` | `true` | Double-submit CSRF check for cookie-authenticated state changes. Disable only for debugging. |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime. |
 | `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000` | Comma-separated browser origins allowed to call the API with credentials. Not needed when the UI and API share an origin (Vite proxy, nginx). |
 
@@ -39,6 +42,7 @@ Relative paths are resolved against `backend/`, not the current directory. That 
 | `CELERY_RESULT_BACKEND` | `redis://localhost:6379/0` | Result store. |
 | `WATCHED_FOLDER_PATH` | `backend/app/data/scanner_intake` | Folder scanned by Celery beat for new documents. Can be overridden at runtime by an admin (stored in `system_config`). |
 | `WATCHED_FOLDER_POLL_INTERVAL_SECONDS` | `30` | Beat interval for the folder scan. |
+| `STUCK_DOCUMENT_MINUTES` | `30` | The beat sweeper (every 5 min) marks documents with no progress for this long as `failed`, so they can be retried. |
 
 ## AI providers
 
@@ -68,6 +72,16 @@ Without `GEMINI_API_KEY`, embeddings use a deterministic hashed bag-of-words. Th
 | `HANDWRITING_OCR_CONFIDENCE_THRESHOLD` | `0.85` | Per-fragment OCR confidence considered "low". |
 | `HANDWRITING_LOW_CONFIDENCE_PROPORTION` | `0.15` | Proportion of low-confidence fragments that triggers handwriting routing. |
 | `HANDWRITING_CONSECUTIVE_LOW_CONFIDENCE_COUNT` | `3` | Consecutive low-confidence fragments that trigger handwriting routing. |
+| `HANDWRITING_AUTO_ACCEPT` | `false` | Allow handwriting-extracted fields to bypass review. Keep `false` until a measured evaluation justifies it. |
+
+## Observability
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `SENTRY_DSN` | (empty) | Enables Sentry error tracking for the API and workers. Request bodies, query strings, cookies, headers, user data and local variables are stripped before sending. |
+| `SENTRY_ENVIRONMENT` | `development` | Environment tag on Sentry events. |
+
+Prometheus metrics are always available at `GET /metrics` on the API (internal; not proxied by nginx).
 
 ## Frontend (build time)
 
@@ -76,6 +90,7 @@ Without `GEMINI_API_KEY`, embeddings use a deterministic hashed bag-of-words. Th
 | `VITE_API_BASE_URL` | `/api/v1` | API base. Use a full URL only for a separately hosted API; then also set `CORS_ORIGINS` and `COOKIE_SECURE` appropriately. |
 | `VITE_BASE` | `/ui/` for `npm run build`, `/` in dev | Path the SPA is served from. `/ui/` when FastAPI serves `backend/app/static`; `/` for the nginx image. Also sets the router basename. |
 | `VITE_OUT_DIR` | `../backend/app/static` | Build output directory. |
+| `VITE_IDLE_TIMEOUT_MINUTES` | `30` | Sign out after this long without user activity. |
 
 ## Docker Compose (`.env` at the repository root)
 
@@ -85,4 +100,7 @@ Without `GEMINI_API_KEY`, embeddings use a deterministic hashed bag-of-words. Th
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `clinical` | Bundled PostgreSQL credentials. |
 | `HTTP_PORT` | `8080` | Host port for the UI and API (nginx). |
 | `WORKER_CONCURRENCY` | `2` | Celery worker threads per worker container. |
+| `DOMAIN` | (none) | Public hostname. Required by `docker-compose.prod.yml`, where Caddy obtains its TLS certificate. |
+| `GRAFANA_PASSWORD` | `change-me` | Grafana admin password (`--profile monitoring`). |
+| `SENTRY_DSN` | (empty) | Forwarded to backend containers. |
 | `AI_PROVIDER`, `OLLAMA_HOST`, `OLLAMA_MODEL`, `GEMINI_API_KEY` | see above | Forwarded to the backend containers. |

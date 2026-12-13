@@ -17,6 +17,8 @@ class DocumentResponse(BaseModel):
     classification_confidence: Optional[float] = None
     extraction_confidence: Optional[float] = None
     needs_manual_review: Optional[bool] = None
+    # Why processing failed / needs manual handling (None when fine).
+    rejection_reason: Optional[str] = None
 
 class DocumentUploadItem(BaseModel):
     document_id: str
@@ -57,3 +59,32 @@ class PatientLinkRequest(BaseModel):
     name: Optional[str] = None
     dob: Optional[str] = None
     sex: Optional[str] = None
+
+
+class DocumentStatusResponse(BaseModel):
+    document_id: str
+    status: str
+    document_type: Optional[str] = None
+    classification_confidence: Optional[float] = None
+    needs_manual_review: Optional[bool] = None
+    rejection_reason: Optional[str] = None
+
+
+class DocumentJobStatusResponse(BaseModel):
+    document_id: str
+    status: str
+    error_message: Optional[str] = None
+    classification_confidence: Optional[float] = None
+    needs_manual_review: Optional[bool] = None
+    processing_time_ms: Optional[int] = None
+
+
+class MessageResponse(BaseModel):
+    message: str
+    count: Optional[int] = None
+
+
+class ReprocessResponse(BaseModel):
+    document_id: str
+    status: str
+

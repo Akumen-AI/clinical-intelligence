@@ -40,6 +40,7 @@ from app.api import fields
 from app.api import timeline
 from app.api import canonical_records
 from app.api.reports import router as reports_router
+from app.api.report_schedules import router as report_schedules_router
 from app.api.ops_dashboards import router as ops_dashboards_router
 from app.routers import review
 from app.routers.policy_chatbot import router as policy_chatbot_router
@@ -48,6 +49,7 @@ from app.api.v1.patient_dashboards import router as patient_dashboards_router
 from app.api.v1.correction_logs import router as correction_logs_router
 from app.api.v1.audit_log import router as audit_log_router
 from app.api.v1.auth import router as auth_router
+from app.api.v1.users import router as users_router
 from app.models.patient_duplicate_flag import PatientDuplicateFlag
 from app.routers.notes import router as notes_router
 from app.routers.rag_context_compliance import router as rag_context_compliance_router
@@ -160,6 +162,13 @@ app.add_middleware(
     expose_headers=["X-Total-Count", "X-Correlation-ID"],
 )
 
+from app.core.observability import MetricsMiddleware, init_error_tracking, metrics_response
+init_error_tracking(settings.SENTRY_DSN, settings.SENTRY_ENVIRONMENT)
+app.add_middleware(MetricsMiddleware)
+
+if settings.CSRF_PROTECTION:
+    from app.core.csrf import CSRFMiddleware
+    app.add_middleware(CSRFMiddleware)
 app.add_middleware(CorrelationIdMiddleware)
 app.add_middleware(SlowAPIMiddleware)
 
@@ -171,6 +180,7 @@ app.include_router(fields.router, prefix="/api/v1", dependencies=[Depends(check_
 app.include_router(timeline.router, prefix="/api/v1", dependencies=[Depends(check_rbac)])
 app.include_router(canonical_records.router, prefix="/api/v1", dependencies=[Depends(check_rbac)])
 app.include_router(reports_router, prefix="/api/v1", dependencies=[Depends(check_rbac)])
+app.include_router(report_schedules_router, prefix="/api/v1", dependencies=[Depends(check_rbac)])
 app.include_router(ops_dashboards_router, prefix="/api/v1", dependencies=[Depends(check_rbac)])
 app.include_router(review.router, prefix="/api/v1", dependencies=[Depends(check_rbac)])
 app.include_router(correction_logs_router, prefix="/api/v1", dependencies=[Depends(check_rbac)])
@@ -178,6 +188,7 @@ app.include_router(audit_log_router, prefix="/api/v1/audit-log", tags=["Audit Lo
 app.include_router(patients_router, prefix="/api/v1", dependencies=[Depends(check_rbac)])
 app.include_router(patient_dashboards_router, prefix="/api/v1", dependencies=[Depends(check_rbac)])
 app.include_router(auth_router, prefix="/api/v1/auth", tags=["Auth"])
+app.include_router(users_router, prefix="/api/v1", dependencies=[Depends(check_rbac)])
 app.include_router(notes_router)
 app.include_router(rag_context_compliance_router)
 app.include_router(duplicates_router, prefix="/api/v1", dependencies=[Depends(check_rbac)])
@@ -212,6 +223,11 @@ async def serve_ui_route(full_path: str):
     if candidate.startswith(root + os.sep) and os.path.isfile(candidate):
         return FileResponse(candidate)
     return _spa_index()
+
+@app.get("/metrics", include_in_schema=False)
+async def metrics():
+    """Prometheus metrics. Internal only: nginx does not proxy this path."""
+    return metrics_response()
 
 @app.get("/api/v1/health", tags=["Health Check"])
 async def health():

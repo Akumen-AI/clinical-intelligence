@@ -28,11 +28,19 @@ Clinical document intake and verification. The platform turns scanned and digita
 - **Grounded Q&A:**
   - Patient Q&A cites the patient's own documents, and citations are verified.
   - A separate, isolated policy chatbot answers from hospital policies.
-- **Operations:** department and hospital dashboards with export, plus natural-language reports.
+- **Operations:**
+  - Department and hospital dashboards with export.
+  - Natural-language reports, plus **scheduled reports** (cron, CSV/XLSX/PDF, owner-scoped).
+- **Administration:** a Users & Access screen for accounts, roles, departments and patient assignments. Every change is audited.
 - **Security:**
-  - HttpOnly cookie sessions with rotating refresh tokens.
+  - HttpOnly cookie sessions: 15-minute access tokens with rotating refresh tokens.
+  - CSRF protection, account lockout, password policy, forced change of temporary passwords, idle sign-out.
   - Database-backed RBAC, plus per-patient and per-department record scoping.
   - Append-only audit log and soft-delete retention.
+- **Operability:**
+  - Prometheus metrics with a Grafana dashboard; optional Sentry with PHI scrubbing.
+  - Stuck-job sweeper and one-click retry.
+  - Scripted backup, restore and restore drill.
 
 ## Quick start: Docker (full stack)
 
@@ -45,6 +53,8 @@ docker compose exec api python scripts/seed_users.py     # prints demo logins
 ```
 
 Open **http://localhost:8080**. Swagger is at **http://localhost:8080/docs**.
+
+The backend image is built for linux/amd64, because PaddleOCR has no working Linux ARM64 runtime. On Apple Silicon it runs under emulation: correct, but OCR is slower. For production (TLS via Caddy, first-admin bootstrap, backups), see [docs/operations.md](docs/operations.md#production-deployment).
 
 The stack runs PostgreSQL, Redis, the API, a Celery worker, Celery beat and nginx. For a local LLM, run [Ollama](https://ollama.com) on the host with `ollama pull qwen3:4b`. Without any LLM, documents still flow through rule-based extraction and manual review. See [docs/operations.md](docs/operations.md).
 
@@ -82,15 +92,16 @@ For demo data, `python scripts/seed_all_demo_data.py` seeds synthetic patients, 
 ## Tests and checks
 
 ```bash
-cd backend && python -m pytest -q          # 420+ tests, hermetic: temp DB/storage, no network
+cd backend && python -m pytest -q          # 470+ tests, hermetic: temp DB/storage, no network
 cd frontend && npm run lint && npm test && npm run build
+scripts/smoke_test.sh && scripts/e2e.sh    # against a running compose stack
 ```
 
 CI (`.github/workflows/ci.yml`) runs these steps:
 - Backend tests.
 - Migrations on fresh SQLite and PostgreSQL databases, with `alembic check`.
 - Frontend lint, tests and build.
-- `docker compose build`.
+- The full Docker stack: smoke test, restore drill and Playwright end-to-end test.
 
 ## Roles
 
@@ -98,8 +109,8 @@ CI (`.github/workflows/ci.yml`) runs these steps:
 |---|---|
 | Nurse | Intake; review-queue decisions; assigned patients' records and notes; policy chatbot |
 | Doctor | Intake; assigned patients' records, dashboard, timeline and Q&A; reports on assigned patients; read-only review queue |
-| Hospital admin | Everything clinical and operational; configuration (thresholds, watched folder) |
-| Department head | Department dashboards; read patients with visits in their departments; duplicate reconciliation |
+| Hospital admin | Everything clinical and operational; configuration (thresholds, watched folder); user and access management |
+| Department head | Department dashboards and reports; read patients with visits in their departments; duplicate reconciliation |
 | Compliance | Audit log, upload logs, correction-log export, policy uploads |
 | IT | Policy uploads, system configuration |
 
@@ -124,10 +135,10 @@ Details are in [docs/security.md](docs/security.md).
 
 ## Known limitations
 
-- **Handwriting:** the included evaluation scores 0% on synthetic handwriting through the PaddleOCR path. The Gemini path is unmeasured. Human review is mandatory. See [docs/evaluation.md](docs/evaluation.md).
+- **Accuracy evidence is synthetic.** Printed-document extraction scores 100% on a synthetic test set. Real documents will score lower, so evaluate on de-identified real samples before relying on auto-pass. Handwriting (Gemini path) is unmeasured, so handwriting fields **always** go to review. See [docs/evaluation.md](docs/evaluation.md).
 - **Storage:** files and FAISS indexes live on a local filesystem or shared volume, which is fine for a single host. Multi-host deployments need object storage and a shared vector database.
 - **Terminology:** codes are captured only when the document states them. There is no live terminology service.
-- **Scheduled reports:** the scheduler runs, but export delivery is a placeholder. See [docs/remediation-status.md](docs/remediation-status.md).
+- **Accounts:** no multi-factor authentication or self-service password reset (resets go through an admin).
 
 ## License
 

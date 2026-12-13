@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import Column, String, DateTime
 from sqlalchemy.orm import relationship
 
@@ -8,7 +8,7 @@ from app.database import Base
 
 def default_expiration():
     """Conversations expire and can be cleaned up after 30 days of inactivity."""
-    return datetime.utcnow() + timedelta(days=30)
+    return datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=30)
 
 
 class RAGConversation(Base):

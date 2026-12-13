@@ -13,7 +13,11 @@ from app.schemas.upload import (
     UploadSummaryResponse,
     UploadLogResponse,
     ErrorResponseSchema,
-    PatientLinkRequest
+    PatientLinkRequest,
+    DocumentStatusResponse,
+    DocumentJobStatusResponse,
+    MessageResponse,
+    ReprocessResponse,
 )
 from app.services import upload_service
 from app.services.validation_service import ValidationService
@@ -291,7 +295,8 @@ async def list_documents(
             processing_time_ms=doc.processing_time_ms,
             document_type=doc.document_type,
             classification_confidence=doc.classification_confidence,
-            needs_manual_review=doc.needs_manual_review
+            needs_manual_review=doc.needs_manual_review,
+            rejection_reason=doc.rejection_reason,
         )
         for doc in docs
     ]
@@ -321,10 +326,11 @@ async def get_document(document_id: str, request: Request, db: Session = Depends
         processing_time_ms=doc.processing_time_ms,
         document_type=doc.document_type,
         classification_confidence=doc.classification_confidence,
-        needs_manual_review=doc.needs_manual_review
+        needs_manual_review=doc.needs_manual_review,
+        rejection_reason=doc.rejection_reason,
     )
 
-@router.get("/{document_id}/status")
+@router.get("/{document_id}/status", response_model=DocumentStatusResponse)
 async def get_document_status(document_id: str, request: Request, db: Session = Depends(get_db)):
     """
     GET /api/v1/documents/{document_id}/status
@@ -343,10 +349,11 @@ async def get_document_status(document_id: str, request: Request, db: Session = 
         "status": doc.status,
         "document_type": doc.document_type,
         "classification_confidence": doc.classification_confidence,
-        "needs_manual_review": doc.needs_manual_review
+        "needs_manual_review": doc.needs_manual_review,
+        "rejection_reason": doc.rejection_reason,
     }
 
-@router.get("/{document_id}/job-status")
+@router.get("/{document_id}/job-status", response_model=DocumentJobStatusResponse)
 async def get_document_job_status(document_id: str, request: Request, db: Session = Depends(get_db)):
     """
     GET /api/v1/documents/{document_id}/job-status
@@ -370,7 +377,7 @@ async def get_document_job_status(document_id: str, request: Request, db: Sessio
     }
 
 
-@router.delete("/{document_id}", status_code=status.HTTP_200_OK)
+@router.delete("/{document_id}", status_code=status.HTTP_200_OK, response_model=MessageResponse)
 async def delete_document(document_id: str, request: Request, db: Session = Depends(get_db)):
     """
     DELETE /api/v1/documents/{document_id}
@@ -387,7 +394,7 @@ async def delete_document(document_id: str, request: Request, db: Session = Depe
         )
     return {"message": f"Document '{document_id}' deleted successfully."}
 
-@router.delete("", status_code=status.HTTP_200_OK)
+@router.delete("", status_code=status.HTTP_200_OK, response_model=MessageResponse)
 async def delete_all_documents(request: Request, db: Session = Depends(get_db)):
     """
     DELETE /api/v1/documents
@@ -398,6 +405,55 @@ async def delete_all_documents(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only global admins can delete all documents.")
     count = upload_service.delete_all_documents(db, actor_user_id=request.state.user.id)
     return {"message": f"Deleted {count} document(s) successfully.", "count": count}
+
+REPROCESSABLE_STATUSES = {"failed", "pending_review"}
+
+
+@router.post("/{document_id}/reprocess", status_code=status.HTTP_202_ACCEPTED, response_model=ReprocessResponse)
+async def reprocess_document(
+    document_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """
+    POST /api/v1/documents/{document_id}/reprocess
+
+    Re-run the pipeline for a document that ended in ``failed`` or ``pending_review``.
+    Pending review items from the superseded attempt are withdrawn; the new extraction
+    run supersedes the old one, so history is kept.
+    """
+    from app.models.document import DocumentStatus
+    from app.models.pending_review import PendingReview, ReviewStatus
+    from app.services import audit_service
+
+    AuthorizationService.assert_can_access_document(db, request.state.user, document_id, Operation.WRITE)
+    doc = upload_service.get_document_by_id(db, document_id)
+    if not doc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
+    current = getattr(doc.status, "value", doc.status)
+    if str(current).lower() not in REPROCESSABLE_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Only failed or pending_review documents can be reprocessed (status is '{current}').",
+        )
+
+    withdrawn = db.query(PendingReview).filter(
+        PendingReview.document_id == document_id, PendingReview.status == ReviewStatus.PENDING
+    ).delete(synchronize_session=False)
+    previous_reason = doc.rejection_reason
+    doc.status = DocumentStatus.QUEUED.value
+    doc.rejection_reason = None
+    db.commit()
+    audit_service.write_entry(
+        db=db, actor_user_id=request.state.user.id, action_type="document_reprocess_requested",
+        target_entity=f"document:{document_id}", patient_id=doc.patient_id, outcome="success",
+        rationale=f"Reprocess from '{current}'",
+        context={"previous_reason": previous_reason, "withdrawn_review_items": withdrawn},
+    )
+    _queue_processing(db, doc, request.state.user.id, getattr(request.state, "correlation_id", None), background_tasks)
+    return {"document_id": document_id, "status": DocumentStatus.QUEUED.value}
+
 
 @router.post("/{document_id}/link-patient", status_code=status.HTTP_200_OK)
 async def link_patient(

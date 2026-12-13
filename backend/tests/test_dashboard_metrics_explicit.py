@@ -1,6 +1,6 @@
 import pytest
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from app.models.user import User
 from app.models.patient import Patient
 from app.models.visit import Visit
@@ -36,7 +36,7 @@ def dashboard_test_data(db_session):
     db_session.add_all([d1, d2, d3])
     db_session.flush()
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     # P1 Visit 1: Admission, completed
     v1 = Visit(visit_id=str(uuid.uuid4()), patient_id=p1_id, document_id=doc1_id, department="Cardiology", visit_date=now - timedelta(days=40), admission_date=now - timedelta(days=40), discharge_date=now - timedelta(days=35))
     # P1 Visit 2: Readmitted 10 days later
@@ -64,8 +64,8 @@ def test_occupancy_metric(db_session, dashboard_test_data):
     assert metric["chart"][0]["value"] == 1  # 1 occupied
 
 def test_readmission_rate_metric(db_session, dashboard_test_data):
-    now_str = datetime.utcnow().isoformat()
-    past_str = (datetime.utcnow() - timedelta(days=50)).isoformat()
+    now_str = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    past_str = (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=50)).isoformat()
     metric = get_readmission_rate_metric(db_session, "Cardiology", past_str, now_str)
     # V1 (p1) discharged 35 days ago, V2 (p1) admitted 25 days ago -> 10 days apart -> Readmission!
     # V2 (p1) discharged 20 days ago, no further admission.

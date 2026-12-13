@@ -1,0 +1,8 @@
+# Demo subset for the synthetic dataset. Validate every code against the official
+# release (RxNorm/ICD-10-CM/LOINC/ICD-10-PCS) before any production use.
+term,code,canonical_name,version,ambiguous
+hba1c,4548-4,Hemoglobin A1c/Hemoglobin.total in Blood,LOINC 2.77,
+creatinine,2160-0,Creatinine [Mass/volume] in Serum or Plasma,LOINC 2.77,
+peak flow,19935-6,Maximum expiratory gas flow Respiratory system airway by Peak flow meter,LOINC 2.77,
+egfr,62238-1,Glomerular filtration rate/1.73 sq M.predicted,LOINC 2.77,
+heart rate,8867-4,Heart rate,LOINC 2.77,

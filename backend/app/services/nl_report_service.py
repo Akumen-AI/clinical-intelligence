@@ -204,11 +204,18 @@ def run_structured_query(db: Session, filters: dict[str, Any], current_user: Any
         return [{"label": row.label, "count": int(row.count)} for row in rows]
 
     if grouping in {"month", "date"}:
-        expression = func.strftime("%Y-%m", Visit.visit_date) if grouping == "month" else func.strftime("%Y-%m-%d", Visit.visit_date)
+        expression = _date_bucket(db, Visit.visit_date, grouping)
         rows = base.with_entities(expression.label("label"), func.count(func.distinct(Visit.patient_id)).label("count")).filter(Visit.visit_date.isnot(None)).group_by(expression).order_by(expression).all()
     else:
         rows = base.with_entities(Visit.department.label("label"), func.count(func.distinct(Visit.patient_id)).label("count")).filter(Visit.department.isnot(None)).group_by(Visit.department).order_by(func.count(func.distinct(Visit.patient_id)).desc()).all()
     return [{"label": row.label, "count": int(row.count)} for row in rows]
+
+
+def _date_bucket(db: Session, column, grouping: str):
+    """YYYY-MM or YYYY-MM-DD label; strftime is SQLite-only, to_char is PostgreSQL."""
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        return func.to_char(column, "YYYY-MM" if grouping == "month" else "YYYY-MM-DD")
+    return func.strftime("%Y-%m" if grouping == "month" else "%Y-%m-%d", column)
 
 
 def render_chart(data: list[dict[str, Any]], chart_type: str) -> dict[str, Any]:

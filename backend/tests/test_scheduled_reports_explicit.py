@@ -1,6 +1,6 @@
 import pytest
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from app.models.user import User
 from app.models.scheduled_report import ScheduledReport
 from app.tasks.report_tasks import _execute_single_report
@@ -28,7 +28,7 @@ def test_run_scheduled_report_success(db_session, tmp_path):
     db_session.add(sr)
     db_session.commit()
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
     
     # Run the report
     _execute_single_report(db_session, sr, now)

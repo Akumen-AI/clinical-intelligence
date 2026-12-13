@@ -22,7 +22,9 @@ def configure_logging():
             structlog.processors.TimeStamper(fmt="iso"),
             structlog.processors.StackInfoRenderer(),
             structlog.processors.format_exc_info,
-            structlog.processors.JSONRenderer(),
+            # Hand the event dict to the stdlib ProcessorFormatter below, which renders
+            # JSON exactly once (rendering here too produced JSON-inside-JSON lines).
+            structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
         ],
         context_class=dict,
         logger_factory=structlog.stdlib.LoggerFactory(),
@@ -35,6 +37,7 @@ def configure_logging():
         foreign_pre_chain=[
             structlog.stdlib.add_log_level,
             structlog.stdlib.add_logger_name,
+            add_correlation_id,
             structlog.processors.TimeStamper(fmt="iso"),
         ],
         processors=[

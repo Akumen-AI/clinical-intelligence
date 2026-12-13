@@ -1,0 +1,21 @@
+# Demo subset for the synthetic dataset. Validate every code against the official
+# release (RxNorm/ICD-10-CM/LOINC/ICD-10-PCS) before any production use.
+term,code,canonical_name,version,ambiguous
+type 2 diabetes mellitus,E11.9,Type 2 diabetes mellitus,ICD-10-CM 2024,
+type 2 diabetes,E11.9,Type 2 diabetes mellitus,ICD-10-CM 2024,
+essential hypertension,I10,Essential (primary) hypertension,ICD-10-CM 2024,
+asthma,J45.909,"Unspecified asthma, uncomplicated",ICD-10-CM 2024,
+chf,I50.9,"Heart failure, unspecified",ICD-10-CM 2024,
+ckd stage 3,N18.3,"Chronic kidney disease, stage 3 (moderate)",ICD-10-CM 2024,
+vitamin d deficiency,E55.9,"Vitamin D deficiency, unspecified",ICD-10-CM 2024,
+low back pain,M54.5,Low back pain,ICD-10-CM 2024,
+"pregnancy, unspecified",Z33.1,"Pregnant state, incidental",ICD-10-CM 2024,
+gerd,K21.9,Gastro-esophageal reflux disease without esophagitis,ICD-10-CM 2024,
+peptic ulcer,K27.9,"Peptic ulcer, site unspecified, unspecified as acute or chronic, without hemorrhage or perforation",ICD-10-CM 2024,
+hypothyroidism,E03.9,"Hypothyroidism, unspecified",ICD-10-CM 2024,
+hypertension,I10,Essential (primary) hypertension,ICD-10-CM 2024,
+pneumonia,J18.9,"Pneumonia, unspecified organism",ICD-10-CM 2024,
+covid-19,U07.1,COVID-19,ICD-10-CM 2024,
+migraine,G43.9,"Migraine, unspecified",ICD-10-CM 2024,
+bone fracture,S82.8,Fracture of other parts of lower leg,ICD-10-CM 2024,
+diabet,,,,true

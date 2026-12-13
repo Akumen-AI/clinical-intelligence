@@ -6,7 +6,6 @@ from app.models.document import Document, DocumentStatus
 from app.tasks.document_tasks import process_document_task
 from tests.conftest import TestingSessionLocal
 from unittest.mock import patch, MagicMock
-from celery.exceptions import Retry
 
 @pytest.fixture
 def db_session():
@@ -66,9 +65,10 @@ def test_process_document_task_failure_triggers_retry(db_session: Session, mocke
     # Make preprocessing throw a random exception to trigger retry
     mocker.patch("app.services.preprocessing_service.preprocess_document_file", side_effect=ValueError("Test transient error"))
 
-    with pytest.raises(Retry):
-        process_document_task.delay(document_id=doc_id)
+    # Eager mode has no worker to retry on: the failure is recorded immediately (broker
+    # mode retries with backoff and records it after the last attempt).
+    process_document_task.delay(document_id=doc_id)
 
-    # Document gets marked as FAILED in the preprocessing catch block before it raises for retry
     db_session.refresh(doc)
     assert doc.status == DocumentStatus.FAILED.value
+    assert "Test transient error" in doc.rejection_reason

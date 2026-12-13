@@ -12,3 +12,4 @@ app/static/
 app/data/scanner_intake/
 tests/
 scripts/handwriting_testset/
+scripts/printed_testset/

@@ -47,8 +47,8 @@ def test_full_auth_lifecycle(client_as):
     resp = c.get("/api/v1/auth/me")
     assert resp.status_code == 200
     
-    # 6. Logout
-    resp = c.post("/api/v1/auth/logout")
+    # 6. Logout (cookie session → must echo the CSRF cookie, as the SPA does)
+    resp = c.post("/api/v1/auth/logout", headers={"X-CSRF-Token": c.cookies["csrf_token"]})
     assert resp.status_code == 200
     
     # Verify logout cleared cookies (TestClient handles cookies across requests but clear() is needed to simulate browser behavior properly sometimes)

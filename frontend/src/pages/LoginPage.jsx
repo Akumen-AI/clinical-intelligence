@@ -78,8 +78,9 @@ const LoginPage = () => {
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <div>
-            <label style={{ display: 'block', color: 'var(--text-muted, #94a3b8)', marginBottom: '0.5rem', fontSize: '0.875rem' }}>Email</label>
+            <label htmlFor="login-email" style={{ display: 'block', color: 'var(--text-muted, #94a3b8)', marginBottom: '0.5rem', fontSize: '0.875rem' }}>Email</label>
             <input
+              id="login-email"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -96,8 +97,9 @@ const LoginPage = () => {
             />
           </div>
           <div>
-            <label style={{ display: 'block', color: 'var(--text-muted, #94a3b8)', marginBottom: '0.5rem', fontSize: '0.875rem' }}>Password</label>
+            <label htmlFor="login-password" style={{ display: 'block', color: 'var(--text-muted, #94a3b8)', marginBottom: '0.5rem', fontSize: '0.875rem' }}>Password</label>
             <input
+              id="login-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

@@ -31,6 +31,9 @@ class Document(Base):
     filetype = Column(String(50), nullable=False)
     status = Column(Enum(DocumentStatus), default=DocumentStatus.QUEUED, nullable=False, index=True)
     uploaded_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    # Bumped on every ORM update (status transitions); used to detect stuck documents.
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc),
+                        onupdate=lambda: datetime.now(timezone.utc), nullable=True)
     processed_uri = Column(String(500), nullable=True)
     processing_time_ms = Column(Integer, nullable=True)
     document_type = Column(String(100), nullable=True)

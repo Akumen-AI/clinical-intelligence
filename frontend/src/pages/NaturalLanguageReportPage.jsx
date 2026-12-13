@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import { BarChart2, Search, RotateCcw, Loader2, AlertTriangle, Filter } from 'lucide-react';
 import apiClient from '../api';
+import ReportSchedules from '../components/ReportSchedules';
 
 const COLORS = ['#22c55e', '#38bdf8', '#f59e0b', '#a78bfa', '#f472b6', '#fb7185'];
 
@@ -168,6 +169,13 @@ export default function NaturalLanguageReportPage() {
               </section>
             </div>
           </div>
+        )}
+
+        {!loading && (
+          <ReportSchedules
+            filters={report ? report.resolved_filters : null}
+            defaultTitle={report ? lastRequest : ''}
+          />
         )}
 
         {!report && !loading && !error && (

@@ -3,7 +3,7 @@ logger = structlog.get_logger(__name__)
 
 import requests
 from app.config import settings
-from app.services.classification.base import DocumentClassifier, ClassificationResult
+from app.services.classification.base import DocumentClassifier
 from app.services.classification.ollama_classifier import OllamaClassifier
 
 
@@ -41,14 +41,7 @@ def get_document_classifier() -> DocumentClassifier:
         from app.services.classification.gemini_classifier import GeminiClassifier
         return GeminiClassifier()
 
-    logger.warning("[Classification] No classifier available: Ollama is not reachable and GEMINI_API_KEY is not set. "
-                   "Documents will be classified as Unknown and routed to manual review.")
-    return NullClassifier()
-
-
-class NullClassifier(DocumentClassifier):
-    """Used when no AI provider is reachable: never guesses, always defers to a human."""
-
-    def classify(self, text: str) -> ClassificationResult:
-        return ClassificationResult(document_type="Unknown", confidence=0.0)
-
+    logger.warning("[Classification] No LLM classifier available (Ollama unreachable, no GEMINI_API_KEY). "
+                   "Using the deterministic keyword classifier.")
+    from app.services.classification.keyword_classifier import KeywordClassifier
+    return KeywordClassifier()

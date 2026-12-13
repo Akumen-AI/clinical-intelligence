@@ -23,11 +23,23 @@ import {
   fetchDocumentFileBlob,
   claimDocumentReview,
   releaseDocumentReview,
+  approveAllDocumentReviews,
 } from '../api';
+import { useAuth } from '../contexts/useAuth';
+
+const CLAIM_TTL_MS = 15 * 60 * 1000; // matches the server's CLAIM_TTL
+const BULK_APPROVE_MIN = 0.7;
+
+// Another reviewer holds a live claim on this item?
+const claimedByOther = (item, myId) => Boolean(
+  item?.claimed_by && item.claimed_by !== myId && item.claimed_at
+  && Date.now() - new Date(`${item.claimed_at}${/Z|[+-]\d\d:?\d\d$/.test(item.claimed_at) ? '' : 'Z'}`).getTime() < CLAIM_TTL_MS
+);
 import { describeReviewError, isConflict } from '../utils/reviewErrors';
 import useLatest from '../utils/useLatest';
 
 export default function ReviewQueuePage() {
+  const { user } = useAuth();
   const [viewMode, setViewMode] = useState('list');
   const [allItems, setAllItems] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -253,6 +265,23 @@ export default function ReviewQueuePage() {
     }
   };
 
+  const handleApproveAll = async () => {
+    if (!selectedDocId || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const result = await approveAllDocumentReviews(selectedDocId, BULK_APPROVE_MIN);
+      const done = new Set(result.approved.map((a) => a.id));
+      setAllItems((prev) => prev.filter((i) => !done.has(i.id)));
+      setReviewedToday((n) => n + done.size);
+      showToast(`✅ Approved ${done.size} field(s)${result.skipped.length ? `, ${result.skipped.length} left for review` : ''}`);
+    } catch (err) { console.error(err);
+      showToast(describeReviewError(err), 'error');
+      if (isConflict(err)) loadQueue();
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handlePrev = useCallback(() => setCurrentIndex((i) => Math.max(0, i - 1)), []);
   const handleNext = useCallback(() => setCurrentIndex((i) => Math.min(docItems.length - 1, i + 1)), [docItems.length]);
 
@@ -340,6 +369,7 @@ export default function ReviewQueuePage() {
             uniqueDocs.map(({ docId, count, isPatientAssignment }) => {
               const firstItem = allItems.find((i) => i.document_id === docId);
               const filename = firstItem?.document_filename || (docId.slice(0, 8) + '…');
+              const lockedByOther = allItems.some((i) => i.document_id === docId && claimedByOther(i, user?.id));
               return (
                 <div key={docId} className="flex justify-between items-center p-5 bg-surface-container rounded-xl border border-outline-variant/20 hover:border-outline-variant/40 transition-colors">
                   <div>
@@ -348,6 +378,11 @@ export default function ReviewQueuePage() {
                       {filename}
                     </h3>
                     <div className="flex gap-4 text-sm font-medium">
+                      {lockedByOther && (
+                        <span className="flex items-center gap-1.5 text-on-surface-variant" data-testid="claimed-badge">
+                          <Clock size={16} /> In review by another user
+                        </span>
+                      )}
                       {isPatientAssignment ? (
                         <span className="flex items-center gap-1.5 text-error">
                           <AlertTriangle size={16} /> Needs Patient Assignment
@@ -528,6 +563,17 @@ export default function ReviewQueuePage() {
                   <p className="text-on-surface-variant">All fields in this document are reviewed.</p>
                 </div>
               ) : (
+                <>
+                {docItems.some((i) => i.field_name !== 'patient_assignment' && i.confidence_score >= BULK_APPROVE_MIN) && (
+                  <button
+                    type="button"
+                    className="mb-3 px-4 py-2 rounded-lg border border-primary/40 text-primary text-sm font-semibold hover:bg-primary/10 disabled:opacity-50"
+                    disabled={isSubmitting}
+                    onClick={handleApproveAll}
+                  >
+                    Approve all fields with confidence ≥ {BULK_APPROVE_MIN.toFixed(2)}
+                  </button>
+                )}
                 <ReviewFieldCard
                   item={context || currentItem}
                   index={currentIndex}
@@ -538,6 +584,7 @@ export default function ReviewQueuePage() {
                   onNext={handleNext}
                   isSubmitting={isSubmitting}
                 />
+                </>
               )}
             </div>
           </div>

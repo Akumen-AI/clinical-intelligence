@@ -13,6 +13,16 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: process.env.VITE_OUT_DIR || '../backend/app/static',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // Large, rarely-changing vendor libraries get their own cacheable chunks.
+        manualChunks: {
+          react: ['react', 'react-dom', 'react-router-dom'],
+          charts: ['recharts'],
+          markdown: ['react-markdown', 'remark-gfm'],
+        },
+      },
+    },
   },
   server: {
     port: 5173,
@@ -26,5 +36,6 @@ export default defineConfig(({ command }) => ({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.js'],
+    exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
   },
 }))
