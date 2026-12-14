@@ -25,7 +25,9 @@ import {
   releaseDocumentReview,
   approveAllDocumentReviews,
 } from '../api';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
+import { hasAccess } from '../utils/rbac';
 
 const CLAIM_TTL_MS = 15 * 60 * 1000; // matches the server's CLAIM_TTL
 const BULK_APPROVE_MIN = 0.7;
@@ -40,6 +42,11 @@ import useLatest from '../utils/useLatest';
 
 export default function ReviewQueuePage() {
   const { user } = useAuth();
+  // Only nurses claim and decide; doctors and admins may look at the queue read-only.
+  const canDecide = hasAccess(user?.role, 'reviewDecide');
+  // Set when arriving from a row on the Intake page.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusDocId = searchParams.get('documentId');
   const [viewMode, setViewMode] = useState('list');
   const [allItems, setAllItems] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -140,7 +147,9 @@ export default function ReviewQueuePage() {
         isPatientAssignment
       };
     }
-  );
+  ).sort((a, b) => (b.docId === focusDocId) - (a.docId === focusDocId));
+  const focusNotInQueue = Boolean(focusDocId) && !isLoading && !allItems.some((i) => i.document_id === focusDocId);
+  const clearFocus = () => setSearchParams({}, { replace: true });
 
   useEffect(() => {
     if (viewMode === 'review' && selectedDocId && docItems.length === 0) {
@@ -351,6 +360,13 @@ export default function ReviewQueuePage() {
         </div>
       </header>
 
+      {viewMode === 'list' && focusNotInQueue && (
+        <div role="status" className="flex items-center justify-between gap-4 p-4 mb-2 rounded-xl border border-outline-variant/30 bg-surface-container text-sm text-on-surface">
+          <span>This document has nothing waiting for review. Its fields were either confident enough or have already been decided.</span>
+          <button type="button" className="font-semibold text-primary" onClick={clearFocus}>Dismiss</button>
+        </div>
+      )}
+
       {viewMode === 'list' ? (
         <div className="grid gap-4 mt-2">
           {allItems.length === 0 ? (
@@ -371,13 +387,16 @@ export default function ReviewQueuePage() {
               const filename = firstItem?.document_filename || (docId.slice(0, 8) + '…');
               const lockedByOther = allItems.some((i) => i.document_id === docId && claimedByOther(i, user?.id));
               return (
-                <div key={docId} className="flex justify-between items-center p-5 bg-surface-container rounded-xl border border-outline-variant/20 hover:border-outline-variant/40 transition-colors">
+                <div key={docId} className={`flex justify-between items-center p-5 bg-surface-container rounded-xl border transition-colors ${docId === focusDocId ? 'border-primary' : 'border-outline-variant/20 hover:border-outline-variant/40'}`}>
                   <div>
                     <h3 className="flex items-center gap-2 text-lg font-semibold text-on-surface mb-2">
                       <FileText size={20} className="text-primary" />
                       {filename}
                     </h3>
                     <div className="flex gap-4 text-sm font-medium">
+                      {docId === focusDocId && (
+                        <span className="text-primary">Opened from Intake</span>
+                      )}
                       {lockedByOther && (
                         <span className="flex items-center gap-1.5 text-on-surface-variant" data-testid="claimed-badge">
                           <Clock size={16} /> In review by another user
@@ -398,6 +417,11 @@ export default function ReviewQueuePage() {
                     className="px-5 py-2.5 bg-gradient-to-r from-primary to-secondary text-white rounded-lg font-semibold shadow-lg shadow-primary/20 hover:opacity-90 transition-opacity disabled:opacity-50"
                     disabled={isClaiming}
                     onClick={async () => {
+                      if (!canDecide) {
+                        setSelectedDocId(docId);
+                        setViewMode('review');
+                        return;
+                      }
                       setIsClaiming(true);
                       try {
                         // Server-side lock: other reviewers get 409 until we finish or release.
@@ -414,7 +438,7 @@ export default function ReviewQueuePage() {
                       }
                     }}
                   >
-                    {isClaiming ? 'Claiming...' : 'Start Review'}
+                    {!canDecide ? 'View' : isClaiming ? 'Claiming...' : 'Start Review'}
                   </button>
                 </div>
               );
@@ -427,11 +451,16 @@ export default function ReviewQueuePage() {
             <button 
               className="flex items-center gap-2 px-4 py-2 bg-surface-variant text-on-surface rounded-lg font-semibold border border-outline-variant/30 hover:bg-surface-variant/80 transition-colors text-sm"
               onClick={() => {
+                if (!canDecide) {
+                  setViewMode('list');
+                  setSelectedDocId(null);
+                  return;
+                }
                 setConfirmDialog({
                   isOpen: true,
                   title: 'Return to Queue',
-                  message: 'Are you sure you want to return to the queue? Any unsaved edits on the current field will be lost.',
-                  isDanger: true,
+                  message: 'Return to the queue? Unsaved edits on the current field will be lost, and the document is released for other reviewers.',
+                  isDanger: false,
                   confirmText: 'Return to Queue',
                   onConfirm: () => {
                     setConfirmDialog({ isOpen: false });
@@ -564,7 +593,7 @@ export default function ReviewQueuePage() {
                 </div>
               ) : (
                 <>
-                {docItems.some((i) => i.field_name !== 'patient_assignment' && i.confidence_score >= BULK_APPROVE_MIN) && (
+                {canDecide && docItems.some((i) => i.field_name !== 'patient_assignment' && i.confidence_score >= BULK_APPROVE_MIN) && (
                   <button
                     type="button"
                     className="mb-3 px-4 py-2 rounded-lg border border-primary/40 text-primary text-sm font-semibold hover:bg-primary/10 disabled:opacity-50"
@@ -583,6 +612,7 @@ export default function ReviewQueuePage() {
                   onPrev={handlePrev}
                   onNext={handleNext}
                   isSubmitting={isSubmitting}
+                  readOnly={!canDecide}
                 />
                 </>
               )}

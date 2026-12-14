@@ -1,6 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
-import { RBAC_MATRIX } from '../utils/rbac';
+import { hasAccess } from '../utils/rbac';
 import { 
   Activity, 
   ClipboardCheck, 
@@ -13,10 +13,6 @@ import {
   UserCog,
   KeyRound
 } from 'lucide-react';
-
-const hasAccess = (role, routeKey) => {
-  return RBAC_MATRIX[routeKey]?.includes(role.toLowerCase());
-};
 
 export default function Sidebar() {
   const { user, logout } = useAuth();
@@ -89,7 +85,7 @@ export default function Sidebar() {
           </NavLink>
         )}
 
-        {hasAccess(user.role, 'policyChat') && (
+        {(hasAccess(user.role, 'policyChat') || hasAccess(user.role, 'policyUpload')) && (
           <NavLink to="/policy-assistant" className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}>
             <MessageSquare size={18} />
             <span>Policy Assistant</span>

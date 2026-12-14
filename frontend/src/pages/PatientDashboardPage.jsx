@@ -10,6 +10,8 @@ import {
   MessageCircleQuestion
 } from 'lucide-react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useAuth } from '../contexts/useAuth';
+import { hasAccess } from '../utils/rbac';
 
 import { fetchPatientDashboard, getDocumentFileUrl } from '../api';
 import PatientHeaderBanner from '../components/PatientHeaderBanner';
@@ -19,6 +21,8 @@ import { getEventConfig } from '../utils/timelineEventConfig';
 export default function PatientDashboardPage() {
   const { patientId } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const canAsk = hasAccess(user?.role, 'patientQA');
 
   const [dashboard, setDashboard] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -141,13 +145,15 @@ export default function PatientDashboardPage() {
             </span>
           )}
           
-          <button
-            className="flex items-center gap-2 px-3 py-1.5 bg-primary/10 text-primary border border-primary/20 rounded-lg font-semibold hover:bg-primary/20 transition-colors text-sm"
-            onClick={() => navigate(`/patients/${patientId}/ask`)}
-          >
-            <MessageCircleQuestion size={14} />
-            Ask QA
-          </button>
+          {canAsk && (
+            <button
+              className="flex items-center gap-2 px-3 py-1.5 bg-primary/10 text-primary border border-primary/20 rounded-lg font-semibold hover:bg-primary/20 transition-colors text-sm"
+              onClick={() => navigate(`/patients/${patientId}/ask`)}
+            >
+              <MessageCircleQuestion size={14} />
+              Ask QA
+            </button>
+          )}
 
           <button
             className="flex items-center gap-2 px-3 py-1.5 bg-secondary/10 text-secondary border border-secondary/20 rounded-lg font-semibold hover:bg-secondary/20 transition-colors text-sm"

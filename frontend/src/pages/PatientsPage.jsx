@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { Users, Copy, CheckCircle2, User, AlertCircle, RefreshCw,      MessageCircleQuestion, Search } from 'lucide-react';
 import { fetchPatients } from '../api';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/useAuth';
+import { getPatientPath, hasAccess } from '../utils/rbac';
 
 export default function PatientsPage() {
   const [patients, setPatients] = useState([]);
@@ -12,6 +14,8 @@ export default function PatientsPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 12;
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const canAsk = hasAccess(user?.role, 'patientQA');
 
   const loadPatients = async () => {
     setLoading(true);
@@ -124,7 +128,7 @@ export default function PatientsPage() {
                 key={patient.patient_id} 
               className="glass-card patient-card-hover" 
               style={{ padding: '1.5rem', position: 'relative', overflow: 'hidden', cursor: 'pointer', transition: 'all 0.2s ease' }}
-              onClick={() => navigate(`/patients/${patient.patient_id}/dashboard`)}
+              onClick={() => navigate(getPatientPath(user?.role, patient.patient_id))}
             >
               <div style={{ position: 'absolute', top: 0, left: 0, width: '4px', height: '100%', background: 'var(--accent-emerald)' }}></div>
               
@@ -159,7 +163,7 @@ export default function PatientsPage() {
                   OP ID: {patient.patient_number || patient.mrn}
                 </div>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
-                  <button
+                  {canAsk && <button
                     onClick={(e) => {
                       e.stopPropagation();
                       navigate(`/patients/${patient.patient_id}/ask`);
@@ -168,7 +172,7 @@ export default function PatientsPage() {
                     style={{ padding: '0.35rem 0.75rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}
                   >
                     <MessageCircleQuestion size={14} /> Q&A
-                  </button>
+                  </button>}
                   <button
                     onClick={(e) => handleCopyId(e, patient.patient_number || patient.mrn)}
                     className={`btn ${copiedId === (patient.patient_number || patient.mrn) ? 'btn-primary' : 'btn-secondary'}`}

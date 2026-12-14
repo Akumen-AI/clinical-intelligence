@@ -81,7 +81,8 @@ class ErrorBoundary extends React.Component {
 ErrorBoundary.propTypes = { children: PropTypes.any };
 
 import Layout from './components/Layout';
-import { RoleProtectedRoute } from './components/RoleProtectedRoute';
+import { NotAllowed, RoleProtectedRoute } from './components/RoleProtectedRoute';
+import { getHomePath, getPatientPath } from './utils/rbac';
 
 const ProtectedRoute = ({ children }) => {
   const { user, isLoading } = useAuth();
@@ -105,10 +106,18 @@ const ProtectedRoute = ({ children }) => {
 
 ProtectedRoute.propTypes = { children: PropTypes.any };
 
-// /patients/:patientId → /patients/:patientId/dashboard (forwarding the real id).
+// / and unknown URLs → the signed-in role's own landing page.
+const HomeRedirect = () => {
+  const { user } = useAuth();
+  const homePath = getHomePath(user?.role);
+  return homePath ? <Navigate to={homePath} replace /> : <NotAllowed />;
+};
+
+// /patients/:patientId → the dashboard, or the timeline for roles without the dashboard.
 const PatientIndexRedirect = () => {
   const { patientId } = useParams();
-  return <Navigate to={`/patients/${patientId}/dashboard`} replace />;
+  const { user } = useAuth();
+  return <Navigate to={getPatientPath(user?.role, patientId)} replace />;
 };
 
 function App() {
@@ -130,7 +139,7 @@ function App() {
           </ProtectedRoute>
         }>
           {/* Default route redirect */}
-          <Route index element={<Navigate to="/intake" replace />} />
+          <Route index element={<HomeRedirect />} />
           
           <Route path="intake" element={
             <RoleProtectedRoute routeKey="intake">
@@ -205,7 +214,7 @@ function App() {
           
 
           
-          <Route path="*" element={<Navigate to="/patients" replace />} />
+          <Route path="*" element={<HomeRedirect />} />
         </Route>
       </Routes>
       </Suspense>

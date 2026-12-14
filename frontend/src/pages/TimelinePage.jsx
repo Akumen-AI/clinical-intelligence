@@ -27,6 +27,8 @@ import {
 import ClinicalContextPanel from '../components/ClinicalContextPanel';
 import AddNote from '../components/AddNote';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useAuth } from '../contexts/useAuth';
+import { hasAccess } from '../utils/rbac';
 
 import { getEventConfig } from '../utils/timelineEventConfig';
 import PatientHeaderBanner from '../components/PatientHeaderBanner';
@@ -34,6 +36,8 @@ import PatientHeaderBanner from '../components/PatientHeaderBanner';
 export default function TimelinePage() {
   const { patientId } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const canAsk = hasAccess(user?.role, 'patientQA');
   
   const [patient, setPatient] = useState(null);
   const [allergies, setAllergies] = useState([]);
@@ -279,13 +283,15 @@ export default function TimelinePage() {
             Add Note
           </button>
 
-          <button
-            className="flex items-center gap-2 px-3 py-1.5 bg-primary/10 text-primary border border-primary/20 rounded-lg font-semibold hover:bg-primary/20 transition-colors text-sm"
-            onClick={() => navigate(`/patients/${patientId}/ask`)}
-          >
-            <MessageCircleQuestion size={14} />
-            Ask QA
-          </button>
+          {canAsk && (
+            <button
+              className="flex items-center gap-2 px-3 py-1.5 bg-primary/10 text-primary border border-primary/20 rounded-lg font-semibold hover:bg-primary/20 transition-colors text-sm"
+              onClick={() => navigate(`/patients/${patientId}/ask`)}
+            >
+              <MessageCircleQuestion size={14} />
+              Ask QA
+            </button>
+          )}
 
           <button
             className="flex items-center gap-2 px-3 py-1.5 bg-surface-variant text-on-surface rounded-lg font-semibold hover:bg-surface-variant/80 transition-colors text-sm"

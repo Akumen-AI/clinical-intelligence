@@ -10,7 +10,7 @@ import {
   Search, 
   Database,
   ExternalLink,
-  ShieldCheck,
+  AlertTriangle,
   Trash2,
   AlertOctagon,
   ListFilter,
@@ -309,6 +309,7 @@ export default function UploadPage() {
 
   const queuedCount = documents.filter((d) => d.status === 'QUEUED' || d.status === 'new').length;
   const rejectedLogsCount = uploadLogs.filter((l) => l.status === 'REJECTED').length;
+  const failedCount = documents.filter((d) => String(d.status || '').toLowerCase() === 'failed').length;
 //   const acceptedLogsCount = uploadLogs.filter((l) => l.status === 'ACCEPTED').length;
 
   const formatDate = (isoString) => {
@@ -393,12 +394,12 @@ export default function UploadPage() {
 
         <div className="p-6 rounded-2xl bg-surface-container border border-outline-variant/20 hover:border-outline-variant/40 transition-colors">
           <div className="flex justify-between items-start mb-4">
-            <h3 className="text-body-md font-body-md text-on-surface-variant">Validated Initial</h3>
-            <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-500">
-              <ShieldCheck size={20} />
+            <h3 className="text-body-md font-body-md text-on-surface-variant">Failed Processing</h3>
+            <div className="p-2 rounded-lg bg-error-container/10 text-error">
+              <AlertTriangle size={20} />
             </div>
           </div>
-          <div className="text-headline-display font-headline-display text-on-surface">100%</div>
+          <div className={`text-headline-display font-headline-display ${failedCount ? 'text-error' : 'text-on-surface'}`}>{failedCount}</div>
         </div>
       </div>
 

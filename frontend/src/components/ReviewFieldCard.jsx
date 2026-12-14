@@ -29,6 +29,7 @@ export default function ReviewFieldCard({
   onPrev,
   onNext,
   isSubmitting,
+  readOnly = false,
 }) {
   const [editMode, setEditMode] = useState(false);
   const [editValue, setEditValue] = useState('');
@@ -53,10 +54,13 @@ export default function ReviewFieldCard({
     const handler = (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
       if (isSubmitting) return;
+      const key = e.key.toLowerCase();
+      // A decision needs a deliberate letter key: Space scrolls or presses the focused
+      // button, so it must never approve a clinical value. View-only users only navigate.
+      if (readOnly && ['a', 'r', 'e'].includes(key)) return;
 
-      switch (e.key.toLowerCase()) {
+      switch (key) {
         case 'a':
-        case ' ':
           e.preventDefault();
           onAccept(null);
           break;
@@ -84,7 +88,7 @@ export default function ReviewFieldCard({
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [isSubmitting, onAccept, onReject, onPrev, onNext]);
+  }, [isSubmitting, readOnly, onAccept, onReject, onPrev, onNext]);
 
   if (!item) return null;
 
@@ -204,6 +208,7 @@ export default function ReviewFieldCard({
                 ) : (
                   <em className="text-on-surface-variant/70 text-sm mb-4 block">No patient info extracted</em>
                 )}
+                {!readOnly && (
                 <button 
                   className="mt-auto py-2.5 w-full bg-primary text-on-primary rounded-lg font-semibold hover:bg-primary/90 transition-colors disabled:opacity-50"
                   onClick={() => setIsLinkModalOpen(true)}
@@ -211,6 +216,7 @@ export default function ReviewFieldCard({
                 >
                   Assign Patient
                 </button>
+                )}
                 <LinkPatientModal 
                   isOpen={isLinkModalOpen}
                   onClose={() => setIsLinkModalOpen(false)}
@@ -274,7 +280,11 @@ export default function ReviewFieldCard({
         )}
 
         {/* Action Buttons */}
-        {isPatientAssignment ? null : editMode ? (
+        {readOnly ? (
+          <div role="note" className="mb-6 p-3 rounded-lg border border-outline-variant/30 bg-surface-variant text-sm text-on-surface-variant">
+            View only. Nurses make verification decisions.
+          </div>
+        ) : isPatientAssignment ? null : editMode ? (
           <div className="flex gap-3 mb-6">
             <button
               className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg font-semibold transition-colors disabled:opacity-50"
@@ -362,11 +372,20 @@ export default function ReviewFieldCard({
       <div className="bg-surface-container-high py-2 px-4 border-t border-outline-variant/10 flex items-center justify-center gap-1.5 text-xs font-medium text-on-surface-variant">
         <Zap size={14} className="text-primary" />
         <span>Keyboard:</span>
-        <kbd className="px-1 py-0.5 bg-surface-variant rounded border border-outline-variant/30">Space</kbd> <span>accept</span>
-        <span>·</span>
-        <kbd className="px-1 py-0.5 bg-surface-variant rounded border border-outline-variant/30">E</kbd> <span>edit</span>
-        <span>·</span>
-        <kbd className="px-1 py-0.5 bg-surface-variant rounded border border-outline-variant/30">R</kbd> <span>reject</span>
+        {readOnly ? (
+          <>
+            <kbd className="px-1 py-0.5 bg-surface-variant rounded border border-outline-variant/30">←</kbd>
+            <kbd className="px-1 py-0.5 bg-surface-variant rounded border border-outline-variant/30">→</kbd> <span>move between fields</span>
+          </>
+        ) : (
+          <>
+            <kbd className="px-1 py-0.5 bg-surface-variant rounded border border-outline-variant/30">A</kbd> <span>accept</span>
+            <span>·</span>
+            <kbd className="px-1 py-0.5 bg-surface-variant rounded border border-outline-variant/30">E</kbd> <span>edit</span>
+            <span>·</span>
+            <kbd className="px-1 py-0.5 bg-surface-variant rounded border border-outline-variant/30">R</kbd> <span>reject</span>
+          </>
+        )}
       </div>
     </div>
   );
@@ -380,5 +399,6 @@ ReviewFieldCard.propTypes = {
   onReject: PropTypes.any,
   onPrev: PropTypes.any,
   onNext: PropTypes.any,
-  isSubmitting: PropTypes.any
+  isSubmitting: PropTypes.any,
+  readOnly: PropTypes.bool
 };

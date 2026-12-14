@@ -74,6 +74,29 @@ export default function OperationsDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [exportingFormat, setExportingFormat] = useState('');
+  // Filter options come from the server: admins may view all departments, department heads
+  // only their own (the hospital-wide view is refused to them).
+  const [departments, setDepartments] = useState([]);
+  const [canViewAll, setCanViewAll] = useState(false);
+  const [deptsLoaded, setDeptsLoaded] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    apiClient.get('/dashboards/departments')
+      .then((response) => {
+        if (cancelled) return;
+        const list = response.data.departments || [];
+        const all = Boolean(response.data.can_view_all);
+        setDepartments(list);
+        setCanViewAll(all);
+        if (!all && list.length) setDepartment(list[0]);
+      })
+      .catch(() => { if (!cancelled) setError('Unable to load departments.'); })
+      .finally(() => { if (!cancelled) setDeptsLoaded(true); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const noDepartments = deptsLoaded && !canViewAll && departments.length === 0;
 
   const fetchDashboard = useCallback(async () => {
     setLoading(true);
@@ -93,8 +116,14 @@ export default function OperationsDashboardPage() {
   }, [department, startDate, endDate]);
 
   useEffect(() => {
+    if (!deptsLoaded) return;
+    if (!canViewAll && !department) {
+      setLoading(false);
+      setMetrics([]);
+      return;
+    }
     fetchDashboard();
-  }, [fetchDashboard]);
+  }, [fetchDashboard, deptsLoaded, canViewAll, department]);
 
   const exportDashboard = async (format) => {
     setExportingFormat(format);
@@ -147,11 +176,10 @@ export default function OperationsDashboardPage() {
           <label style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', color: '#cbd5e1', fontSize: '0.8rem' }}>
             Department
             <select value={department} onChange={(e) => setDepartment(e.target.value)} style={{ minWidth: '180px', borderRadius: '10px', padding: '0.6rem 0.8rem', background: '#0f172a', color: '#e2e8f0', border: '1px solid #334155' }}>
-              <option value="">All departments</option>
-              <option value="Cardiology">Cardiology</option>
-              <option value="Neurology">Neurology</option>
-              <option value="Emergency">Emergency</option>
-              <option value="Orthopedics">Orthopedics</option>
+              {canViewAll && <option value="">All departments</option>}
+              {departments.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
             </select>
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', color: '#cbd5e1', fontSize: '0.8rem' }}>
@@ -183,6 +211,12 @@ export default function OperationsDashboardPage() {
           </div>
         </div>
       </div>
+
+      {noDepartments && (
+        <div role="status" style={{ color: '#cbd5e1', padding: '0.8rem 1rem', marginBottom: '1rem', border: '1px solid #334155', borderRadius: '12px' }}>
+          No departments are assigned to your account yet. Ask a hospital administrator to grant department access.
+        </div>
+      )}
 
       {error && <div style={{ background: 'rgba(127,29,29,0.4)', color: '#fecaca', border: '1px solid rgba(248,113,113,0.4)', padding: '0.8rem 1rem', borderRadius: '12px', marginBottom: '1rem' }}>{error}</div>}
 
