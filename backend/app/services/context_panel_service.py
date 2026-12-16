@@ -135,6 +135,15 @@ class ContextPanelService:
             elif isinstance(val, str) and val.strip():
                 panel.allergies.append(val.strip())
 
+        # Normalised allergies (the Allergy table) are the main record of allergies; leaving
+        # them out showed "no allergies" beside a note for patients who have them.
+        from app.models.clinical_entities import Allergy
+        for a in db.query(Allergy).filter(Allergy.patient_id == patient_id).all():
+            detail = " ".join(p for p in [a.reaction, f"({a.severity.lower()})" if a.severity else None] if p)
+            text = f"{a.allergen}: {detail}" if detail else a.allergen
+            if a.allergen and text not in panel.allergies:
+                panel.allergies.append(text)
+
         # ── Medical History (from canonical_patient_records) ──────────────
         history_rows = (
             db.query(CanonicalPatientRecord)

@@ -75,8 +75,10 @@ export const deleteAllDocuments = async () => {
   return response.data;
 };
 
-export const fetchUploadLogs = async () => {
-  const response = await apiClient.get('/documents/upload-logs');
+/** Upload attempts, newest first. status: ACCEPTED | REJECTED; filename: part of the name. */
+export const fetchUploadLogs = async ({ skip = 0, limit = 100, status, filename } = {}) => {
+  const params = { skip, limit, ...(status ? { status } : {}), ...(filename ? { filename } : {}) };
+  const response = await apiClient.get('/documents/upload-logs', { params });
   return response.data;
 };
 
@@ -143,6 +145,22 @@ export const approveAllDocumentReviews = async (documentId, minConfidence) => {
   return response.data;
 };
 
+/**
+ * Release a claim while the page is closing. A keepalive fetch survives the unload, where an
+ * axios request would be cancelled. Best effort: an unreleased claim still expires on its own.
+ */
+export const releaseDocumentReviewOnExit = (documentId) => {
+  try {
+    const csrf = document.cookie.split('; ').find((c) => c.startsWith('csrf_token='))?.slice('csrf_token='.length);
+    fetch(`${API_BASE_URL.replace(/\/$/, '')}/review/documents/${encodeURIComponent(documentId)}/claim`, {
+      method: 'DELETE',
+      keepalive: true,
+      credentials: 'include',
+      headers: csrf ? { 'X-CSRF-Token': decodeURIComponent(csrf) } : {},
+    });
+  } catch { /* the claim expires after 15 minutes anyway */ }
+};
+
 /** Release the current reviewer's claim on a document. */
 export const releaseDocumentReview = async (documentId) => {
   const response = await apiClient.delete(`/review/documents/${documentId}/claim`);
@@ -162,10 +180,12 @@ export const fetchReviewContext = async (reviewId) => {
  * @param {string} reviewId
  * @param {'approve'|'reject'} action
  * @param {string|null} correctedValue - if set, writes this value to the canonical record
+ * @param {string|null} reason - why a value was rejected; recorded in the audit log
  */
-export const submitReviewAction = async (reviewId, action, correctedValue = null) => {
+export const submitReviewAction = async (reviewId, action, correctedValue = null, reason = null) => {
   const payload = { action };
   if (correctedValue !== null) payload.corrected_value = correctedValue;
+  if (reason) payload.reason = reason;
   const response = await apiClient.patch(`/review/pending/${reviewId}`, payload);
   return response.data;
 };
@@ -243,6 +263,12 @@ export const fetchPatients = async (search = null) => {
   return fetchAllPages('/patients', params);
 };
 
+/** Register a new patient: { name, dob, sex, mrn }. Doctors and nurses get access to it. */
+export const createPatient = async (payload) => (await apiClient.post('/patients', payload)).data;
+
+/** The next free sequential MRN, to suggest when registering a patient. */
+export const fetchNextMrn = async () => (await apiClient.get('/patients/next-mrn')).data;
+
 export const fetchPatient = async (patientId) => {
   const response = await apiClient.get(`/patients/${patientId}`);
   return response.data;
@@ -263,6 +289,14 @@ export const fetchPatientDashboard = async (patientId) => {
  * Returns { medications, allergies, prior_results, history, source }.
  * Diagnoses are intentionally absent from the response (AC-3).
  */
+/** Where one value in a patient's record came from: document, location on the page, who verified it. */
+export const fetchValueSource = async (patientId, fieldId) =>
+  (await apiClient.get(`/patients/${patientId}/sources/${fieldId}`)).data;
+
+/** Page 1 of a document as an image. */
+export const fetchDocumentPageBlob = async (documentId) =>
+  (await apiClient.get(`/documents/${documentId}/page`, { responseType: 'blob' })).data;
+
 export const fetchContextPanel = async (patientId) => {
   const response = await apiClient.get(`/patients/${patientId}/context-panel`);
   return response.data;
@@ -356,5 +390,70 @@ export const fetchNotes = async (patientId) => {
   const { data } = await apiClient.get(`/notes/${patientId}`);
   return data;
 };
+
+// ── Insights ─────────────────────────────────────────────────────────────────────────────────
+/** Dashboard metrics: the whole hospital (no department) or one department. */
+export const fetchDashboard = async ({ department, start, end }) => (await apiClient.get(
+  department ? '/dashboards/department' : '/dashboards/hospital',
+  { params: { ...(department ? { department } : {}), start_date: start, end_date: end } },
+)).data;
+
+/** The dashboard as a file (pdf, csv or xlsx). Returns a Blob. */
+export const exportDashboard = async ({ format, department, start, end }) => (await apiClient.get('/dashboards/hospital/export', {
+  params: { format, department: department || undefined, start_date: start, end_date: end },
+  responseType: 'blob',
+})).data;
+
+/** A report from a question in plain language. */
+export const generateReport = async (nlQuery) => (await apiClient.post('/reports/generate', { nl_query: nlQuery })).data;
+
+/** A report from explicit filters (after a person edited the interpreted plan). */
+export const runFilteredReport = async (filters, groupBy = null) =>
+  (await apiClient.post('/reports/run', { filters, group_by: groupBy || null })).data;
+
+// ── Policies ─────────────────────────────────────────────────────────────────────────────────
+export const askPolicy = async (question) => (await apiClient.post('/policy-chat', { question })).data;
+export const fetchPolicyDocuments = async () => (await apiClient.get('/policy-chat/documents')).data;
+export const fetchPolicySource = async (filename) =>
+  (await apiClient.get(`/policy-chat/source/${encodeURIComponent(filename)}`, { responseType: 'text', transformResponse: (d) => d })).data;
+export const reindexPolicies = async () => (await apiClient.post('/policy-chat/reindex')).data;
+export const uploadPolicyDocuments = async (files) => {
+  const form = new FormData();
+  files.forEach((f) => form.append('files', f));
+  return (await apiClient.post('/policy-chat/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
+};
+
+// ── Record quality ───────────────────────────────────────────────────────────────────────────
+/** Flagged pairs of patient records. status: pending | merged | ignored | '' (all). */
+export const fetchDuplicates = async (status = 'pending') => (await apiClient.get('/duplicates', { params: { status } })).data;
+export const fetchDuplicate = async (flagId) => (await apiClient.get(`/duplicates/${flagId}`)).data;
+export const mergeDuplicate = async (flagId, keepPatientId) =>
+  (await apiClient.post(`/duplicates/${flagId}/merge`, { keep_patient_id: keepPatientId })).data;
+/** Mark a pair as two different people; the reason is recorded in the audit log. */
+export const ignoreDuplicate = async (flagId, reason) =>
+  (await apiClient.post(`/duplicates/${flagId}/ignore`, { reason: reason || null })).data;
+export const scanDuplicates = async () => (await apiClient.post('/duplicates/scan')).data;
+
+export const fetchChecklists = async () => (await apiClient.get('/completeness/checklists')).data;
+export const fetchCompletenessOverview = async (department, complaintType) =>
+  (await apiClient.get('/completeness/overview', { params: { department, complaint_type: complaintType } })).data;
+export const setCompletenessEnabled = async (department, enabled) =>
+  (await apiClient.put('/completeness/settings', { department, enabled })).data;
+
+// ── Compliance ───────────────────────────────────────────────────────────────────────────────
+const compact = (params) => Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v != null));
+
+/** Audit events, newest first. Filters: actor_user_id, action_type, patient_id, start_date, end_date, skip, limit. */
+export const fetchAuditEvents = async (params = {}) => (await apiClient.get('/audit-log', { params: compact(params) })).data;
+export const fetchAuditActions = async () => (await apiClient.get('/audit-log/actions')).data;
+export const fetchAuditActors = async () => (await apiClient.get('/audit-log/actors')).data;
+
+/** Human decisions on extracted values. Filters: action, field_name, start_date, end_date, reviewer_id, exported, skip, limit. */
+export const fetchCorrections = async (params = {}) => (await apiClient.get('/correction-logs/', { params: compact(params) })).data;
+export const fetchCorrectionSummary = async (params = {}) =>
+  (await apiClient.get('/correction-logs/summary', { params: compact(params) })).data;
+/** Export corrections not yet exported, as PHI-safe rows; each correction is exported once. */
+export const exportCorrectionsForRetraining = async (limit = 1000) =>
+  (await apiClient.post('/correction-logs/export/retraining', null, { params: { limit } })).data;
 
 export default apiClient;

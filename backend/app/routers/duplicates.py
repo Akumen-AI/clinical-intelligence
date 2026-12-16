@@ -7,8 +7,17 @@ from app.database import get_db
 from app.core.security import get_current_user, User
 from app.models.user import UserRole
 from app.models.patient_duplicate_flag import PatientDuplicateFlag
-from app.schemas.duplicate_flag import PatientDuplicateFlagResponse, MergePatientRequest
-from app.services.duplicate_detection import DuplicateDetectionService
+from app.schemas.duplicate_flag import (
+    DuplicateFlagDetail,
+    DuplicateFlagListItem,
+    DuplicatePatientDetail,
+    DuplicatePatientSummary,
+    IgnoreDuplicateRequest,
+    MergePatientRequest,
+    PatientDuplicateFlagResponse,
+)
+from app.models.patient import Patient
+from app.services.duplicate_detection import MERGE_MOVES, DuplicateDetectionService, FlagAlreadyResolved, normalize_name
 
 router = APIRouter(prefix="/duplicates", tags=["Duplicates"])
 
@@ -23,8 +32,40 @@ def check_admin_role(user: User):
         )
 
 
-@router.get("", response_model=List[PatientDuplicateFlagResponse])
-@router.get("/", response_model=List[PatientDuplicateFlagResponse], include_in_schema=False)
+def _summary(patient: Optional[Patient], pid: str) -> DuplicatePatientSummary:
+    if patient is None:
+        return DuplicatePatientSummary(patient_id=pid)
+    return DuplicatePatientSummary(
+        patient_id=str(patient.patient_id), name=patient.name, mrn=patient.mrn, patient_number=patient.patient_number,
+        dob=patient.dob, sex=patient.sex, status=patient.status, created_at=patient.created_at,
+    )
+
+
+def _compare(a: Optional[Patient], b: Optional[Patient]) -> dict:
+    """How each identifying field compares, so reviewers see what matched and what did not."""
+    import jellyfish
+
+    def norm(v):
+        return (v or "").strip().lower()
+
+    out = {}
+    for field in ("name", "dob", "sex", "mrn"):
+        va, vb = norm(getattr(a, field, None)), norm(getattr(b, field, None))
+        if not va or not vb:
+            out[field] = "missing"
+        elif va == vb or (field == "name" and normalize_name(va) == normalize_name(vb)):
+            out[field] = "same"
+        elif field == "name" and jellyfish.jaro_winkler_similarity(normalize_name(va), normalize_name(vb)) >= 0.85:
+            out[field] = "similar"
+        elif field == "mrn" and va[:6] == vb[:6]:
+            out[field] = "similar"
+        else:
+            out[field] = "different"
+    return out
+
+
+@router.get("", response_model=List[DuplicateFlagListItem])
+@router.get("/", response_model=List[DuplicateFlagListItem], include_in_schema=False)
 def list_duplicate_flags(
     status_filter: Optional[str] = Query("pending", alias="status"),
     db: Session = Depends(get_db),
@@ -47,7 +88,50 @@ def list_duplicate_flags(
         query = query.filter(filter_a, filter_b)
     
     flags = query.order_by(PatientDuplicateFlag.flagged_at.desc()).all()
-    return flags
+    ids = {str(f.patient_a_id) for f in flags} | {str(f.patient_b_id) for f in flags}
+    patients = {str(p.patient_id): p for p in db.query(Patient).filter(Patient.patient_id.in_(ids)).all()} if ids else {}
+    out = []
+    for f in flags:
+        item = DuplicateFlagListItem.model_validate(f, from_attributes=True)
+        item.patient_a = _summary(patients.get(str(f.patient_a_id)), str(f.patient_a_id))
+        item.patient_b = _summary(patients.get(str(f.patient_b_id)), str(f.patient_b_id))
+        out.append(item)
+    return out
+
+
+@router.get("/{flag_id}", response_model=DuplicateFlagDetail)
+def get_duplicate_flag(
+    flag_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    One flagged pair, side by side, with what a merge would move from each record.
+    The caller must be able to read both patients. Diagnoses are never read (AC-3).
+    """
+    from app.core.authorization import AuthorizationService, Operation
+    from sqlalchemy import func
+
+    flag = db.query(PatientDuplicateFlag).filter(PatientDuplicateFlag.id == flag_id).first()
+    if not flag:
+        raise HTTPException(status_code=404, detail="Flag not found")
+    for pid in (flag.patient_a_id, flag.patient_b_id):
+        AuthorizationService.assert_can_access_patient(current_user, str(pid), Operation.READ, db=db)
+
+    def detail(pid: str):
+        patient = db.query(Patient).filter(Patient.patient_id == pid).first()
+        records = {
+            key: int(db.query(func.count()).select_from(model).filter(model.patient_id == pid).scalar() or 0)
+            for key, model in MERGE_MOVES.items()
+        }
+        return patient, DuplicatePatientDetail(**_summary(patient, pid).model_dump(), records=records)
+
+    pa, a = detail(str(flag.patient_a_id))
+    pb, b = detail(str(flag.patient_b_id))
+    item = DuplicateFlagDetail.model_validate(flag, from_attributes=True)
+    item.patient_a, item.patient_b = a, b
+    item.comparison = _compare(pa, pb)
+    return item
 
 
 @router.post("/{flag_id}/merge")
@@ -82,6 +166,8 @@ def merge_duplicate_patients(
             "message": f"Patient merged successfully into {keep_patient.patient_id}",
             "keep_patient_id": keep_patient.patient_id
         }
+    except FlagAlreadyResolved as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
@@ -89,6 +175,7 @@ def merge_duplicate_patients(
 @router.post("/{flag_id}/ignore", response_model=PatientDuplicateFlagResponse)
 def ignore_duplicate_flag(
     flag_id: str,
+    payload: Optional[IgnoreDuplicateRequest] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -106,8 +193,10 @@ def ignore_duplicate_flag(
 
     service = DuplicateDetectionService()
     try:
-        flag = service.ignore_flag(db=db, flag_id=flag_id, current_user=current_user)
+        flag = service.ignore_flag(db=db, flag_id=flag_id, current_user=current_user, reason=payload.reason if payload else None)
         return flag
+    except FlagAlreadyResolved as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 

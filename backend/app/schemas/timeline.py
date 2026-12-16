@@ -12,6 +12,7 @@ class TimelineEventSchema(BaseModel):
     filename: str
     document_type: Optional[str] = None
     source_field_name: str
+    source_field_id: Optional[str] = None  # see /patients/{id}/sources/{field_id}
     confidence_score: float
     verification_status: str
 

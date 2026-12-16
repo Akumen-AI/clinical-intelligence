@@ -307,6 +307,18 @@ def test_get_document_fields_api(client, monkeypatch, tmp_path):
             lambda: RuleBasedFieldExtractor(),
         )
 
+        # Reading before extraction returns the empty structure and extracts nothing.
+        before = client.get(f"/api/v1/documents/{doc_id}/fields")
+        assert before.status_code == 200
+        assert before.json()["field_records"] == []
+
+        # Extraction happens in the pipeline (or POST /extract, nurse-only), never on a read.
+        from app.services.field_extraction_service import extract_and_persist_fields
+        session = TestingSessionLocal()
+        try:
+            extract_and_persist_fields(session, session.query(Document).filter(Document.document_id == doc_id).one())
+        finally:
+            session.close()
         response = client.get(f"/api/v1/documents/{doc_id}/fields")
         assert response.status_code == 200
         data = response.json()

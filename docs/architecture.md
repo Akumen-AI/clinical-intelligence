@@ -44,6 +44,13 @@
 | Retrieval | `app/providers/rag/faiss_provider.py` | FAISS HNSW index per scope (`patient`, `policy`), persisted as pickles in `VECTOR_STORE_DIR`. |
 | Frontend | `frontend/src/**` | React 18 + Vite + Tailwind. All API calls go through `src/api/client.js`. |
 
+### Frontend layout
+
+- `src/app/` is the shell: rail, top bar, ⌘K palette, the global policy sheet (⌘/) and session guard. `routes.js` is the single source for pages, navigation and which roles may open them; its keys mirror `backend/app/core/rbac.py`.
+- `src/design-system/` holds the tokens (`tokens.css`, light and dark), primitives (built on Radix) and domain components such as the document viewer, confidence band and charts. Features import from `src/design-system/index.js` only. The dev build serves a reference of every token and component at `/_ds`.
+- `src/features/<area>/` has one folder per area: home, verify, documents, patients, insights, policies, quality, compliance, settings and auth. Pure helpers live next to their screens, with tests in `__tests__/`.
+- Server state goes through React Query (`src/api/queries.js`). Colours come only from tokens: `npm run check:contrast` checks every text pair (4.5:1) and every mark on a scanned page (3:1). Inline `style` is used only for computed sizes and positions.
+
 ## Document pipeline
 
 `POST /api/v1/documents/upload` runs these steps:

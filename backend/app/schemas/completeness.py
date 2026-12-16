@@ -44,3 +44,43 @@ class DepartmentSettingOut(BaseModel):
         if v is None:
             return None
         return str(v)
+
+
+class ChecklistOut(BaseModel):
+    id: str
+    label: str
+    fields: List[str]
+
+
+class DepartmentToggleIn(BaseModel):
+    department: str
+    enabled: bool
+
+
+class DepartmentToggleOut(BaseModel):
+    department: str
+    enabled: bool
+
+
+class PatientGaps(BaseModel):
+    patient_id: str
+    name: Optional[str] = None
+    mrn: Optional[str] = None
+    total_required: int
+    total_documented: int
+    missing_fields: List[str]
+
+
+class FieldGapCount(BaseModel):
+    label: str
+    count: int
+
+
+class CompletenessOverview(BaseModel):
+    department: str
+    complaint_type: str
+    enabled: bool
+    patients_checked: int
+    truncated: bool
+    patients: List[PatientGaps]
+    missing_by_field: List[FieldGapCount]

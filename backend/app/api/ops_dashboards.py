@@ -41,6 +41,32 @@ async def department_dashboard(
     return get_department_dashboard(db, department=department, start_date=start_date, end_date=end_date)
 
 
+@router.get("/departments")
+async def dashboard_departments(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(_require_dashboard_access),
+):
+    """Departments the caller may filter dashboards by.
+
+    Global readers see every known department (configured or seen on a visit) and may view
+    the hospital-wide dashboard; department heads see only their own departments.
+    Names only, no patient data, so this read is not audited.
+    """
+    from app.core.authorization import Operation, ResourceType, _dept_access, _role
+    from app.models.department import Department
+    from app.models.visit import Visit
+
+    if AuthorizationService._has_global_access(current_user, ResourceType.DASHBOARD, Operation.READ):
+        names = {name for (name,) in db.query(Department.name).all()}
+        names |= {name for (name,) in db.query(Visit.department).filter(Visit.department.isnot(None)).distinct().all()}
+        return {"departments": sorted(n for n in names if n and n.strip()), "can_view_all": True}
+
+    if _role(current_user) == UserRole.DEPARTMENT_HEAD.value:
+        return {"departments": sorted(set(_dept_access(current_user))), "can_view_all": False}
+
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Role not permitted to access operational dashboards.")
+
+
 @router.get("/hospital", response_model=HospitalDashboardResponse)
 async def hospital_dashboard(
     start_date: Optional[str] = Query(None),

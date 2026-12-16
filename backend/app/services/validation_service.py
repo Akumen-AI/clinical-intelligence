@@ -123,8 +123,13 @@ class ValidationService:
         return log_entry
 
     @staticmethod
-    def get_upload_logs(db: Session, skip: int = 0, limit: int = 100) -> List[UploadLog]:
+    def get_upload_logs(db: Session, skip: int = 0, limit: int = 100, status: str | None = None, filename: str | None = None) -> List[UploadLog]:
         """
-        Retrieves recent validation log entries for audit trail.
+        Retrieves recent validation log entries for audit trail, optionally by result and file name.
         """
-        return db.query(UploadLog).order_by(UploadLog.timestamp.desc()).offset(skip).limit(limit).all()
+        query = db.query(UploadLog)
+        if status:
+            query = query.filter(UploadLog.status == status.strip().upper())
+        if filename and filename.strip():
+            query = query.filter(UploadLog.filename.ilike(f"%{filename.strip()}%"))
+        return query.order_by(UploadLog.timestamp.desc()).offset(skip).limit(limit).all()

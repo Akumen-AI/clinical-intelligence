@@ -59,6 +59,8 @@ class PendingReviewContextResponse(BaseModel):
 class ReviewActionRequest(BaseModel):
     action: Literal["approve", "reject"]
     corrected_value: Optional[str] = None  # When set on approve, writes this value instead of extracted_value
+    # Why a value was rejected (e.g. "Illegible", "Not in document"). Recorded in the audit log.
+    reason: Optional[str] = Field(default=None, max_length=200)
 
 
 class ThresholdConfigRequest(BaseModel):

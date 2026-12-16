@@ -51,7 +51,8 @@ def index_document(db: Session, document: Document, ocr_text: str):
     
     verified_fields = db.query(ExtractedField).filter(
         ExtractedField.document_id == document.document_id,
-        ExtractedField.verification_status.in_(["HUMAN_VERIFIED", "AUTO_PASSED"])
+        # Stored lower-case ("human_verified"); compare with the model's constants, never literals.
+        ExtractedField.verification_status.in_([VerificationStatus.HUMAN_VERIFIED, VerificationStatus.AUTO_PASSED])
     ).all()
     
     for field in verified_fields:

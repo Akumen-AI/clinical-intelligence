@@ -323,7 +323,8 @@ def seed_demo_data():
                 skipped_count += 1
                 continue
 
-            custom_id = f"P{str(uuid.uuid4())[1:]}"
+            # A plain UUID: notes and other tables store patient ids as UUIDs.
+            custom_id = str(uuid.uuid4())
             patient_number = f"PT-{current_pt_number}"
             current_pt_number += 1
             

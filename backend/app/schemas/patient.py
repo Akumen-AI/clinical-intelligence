@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional, List
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict
 
 
@@ -35,6 +35,8 @@ class PatientResponse(BaseModel):
 
 class MedicationResponse(BaseModel):
     id: str
+    # The extracted field this came from (document, location, verification): see /patients/{id}/sources/{field_id}
+    source_field_id: Optional[str] = None
     raw_text: str
     rxnorm_code: Optional[str] = None
     status: Optional[str] = None
@@ -51,6 +53,8 @@ class MedicationResponse(BaseModel):
 
 class DiagnosisResponse(BaseModel):
     id: str
+    # The extracted field this came from (document, location, verification): see /patients/{id}/sources/{field_id}
+    source_field_id: Optional[str] = None
     raw_text: str
     icd10_code: Optional[str] = None
     snomed_code: Optional[str] = None
@@ -64,6 +68,8 @@ class DiagnosisResponse(BaseModel):
 
 class LabResultResponse(BaseModel):
     id: str
+    # The extracted field this came from (document, location, verification): see /patients/{id}/sources/{field_id}
+    source_field_id: Optional[str] = None
     raw_text: str
     loinc_code: Optional[str] = None
     test_name: Optional[str] = None
@@ -81,6 +87,8 @@ class LabResultResponse(BaseModel):
 
 class AllergyResponse(BaseModel):
     id: str
+    # The extracted field this came from (document, location, verification): see /patients/{id}/sources/{field_id}
+    source_field_id: Optional[str] = None
     allergen: str
     reaction: Optional[str] = None
     severity: Optional[str] = None
@@ -108,6 +116,24 @@ class PatientProfileResponse(BaseModel):
     allergies: List[AllergyResponse] = []
     documents: List[DocumentResponse] = []
     model_config = ConfigDict(from_attributes=True)
+
+
+class SourceResponse(BaseModel):
+    """Where one value in a patient record came from, and who checked it."""
+    field_id: str
+    field_name: str
+    value: Optional[Any] = None             # as extracted
+    verified_value: Optional[Any] = None    # as corrected by a reviewer, if they changed it
+    confidence_score: Optional[float] = None
+    # auto_passed (confident enough to skip review) | human_verified | pending | rejected
+    verification_status: str
+    bounding_box: Optional[Dict[str, float]] = None  # normalised 0-1, on page 1
+    document_id: str
+    filename: str
+    document_type: Optional[str] = None
+    uploaded_at: datetime
+    verified_by: Optional[str] = None        # reviewer email
+    verified_at: Optional[datetime] = None
 
 
 class AskRequest(BaseModel):

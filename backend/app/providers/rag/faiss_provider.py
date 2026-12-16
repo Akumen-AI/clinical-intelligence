@@ -145,6 +145,15 @@ class FaissVectorStoreProvider(VectorStoreProvider):
             self._rebuild_index(scope)
             self._save(scope)
 
+    def count_by_metadata(self, scope: RetrievalScope, key: str) -> Dict[str, int]:
+        self._refresh_if_stale(scope)
+        counts: Dict[str, int] = {}
+        for chunk in self.chunks_store.get(scope, []):
+            value = chunk.metadata.get(key)
+            if value is not None:
+                counts[str(value)] = counts.get(str(value), 0) + 1
+        return counts
+
     def search(self, scope: RetrievalScope, query_vector: List[float], top_k: int, filters: Optional[Dict[str, Any]] = None) -> List[RAGChunk]:
         self._refresh_if_stale(scope)
         index = self.indexes.get(scope)

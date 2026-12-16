@@ -45,6 +45,7 @@ def build_patient_timeline(
                 filename=doc.filename,
                 document_type=doc.document_type,
                 source_field_name="document_date",
+                source_field_id=field.field_id if field else None,
                 confidence_score=field.confidence_score if field and field.confidence_score is not None else 1.0,
                 verification_status=field.verification_status if field and field.verification_status else "auto_passed",
             )
@@ -69,6 +70,7 @@ def build_patient_timeline(
                 filename=doc.filename,
                 document_type=doc.document_type,
                 source_field_name="diagnoses",
+                source_field_id=field.field_id if field else None,
                 confidence_score=field.confidence_score if field and field.confidence_score is not None else 1.0,
                 verification_status=field.verification_status if field and field.verification_status else "auto_passed",
             )
@@ -92,6 +94,7 @@ def build_patient_timeline(
                 filename=doc.filename,
                 document_type=doc.document_type,
                 source_field_name="procedures",
+                source_field_id=field.field_id if field else None,
                 confidence_score=field.confidence_score if field and field.confidence_score is not None else 1.0,
                 verification_status=field.verification_status if field and field.verification_status else "auto_passed",
             )
@@ -115,6 +118,7 @@ def build_patient_timeline(
                 filename=doc.filename,
                 document_type=doc.document_type,
                 source_field_name="medications",
+                source_field_id=field.field_id if field else None,
                 confidence_score=field.confidence_score if field and field.confidence_score is not None else 1.0,
                 verification_status=field.verification_status if field and field.verification_status else "auto_passed",
             )
@@ -138,6 +142,7 @@ def build_patient_timeline(
                 filename=doc.filename,
                 document_type=doc.document_type,
                 source_field_name="lab_results",
+                source_field_id=field.field_id if field else None,
                 confidence_score=field.confidence_score if field and field.confidence_score is not None else 1.0,
                 verification_status=field.verification_status if field and field.verification_status else "auto_passed",
             )
@@ -161,6 +166,7 @@ def build_patient_timeline(
                 filename=doc.filename,
                 document_type=doc.document_type,
                 source_field_name="vitals",
+                source_field_id=field.field_id if field else None,
                 confidence_score=field.confidence_score if field and field.confidence_score is not None else 1.0,
                 verification_status=field.verification_status if field and field.verification_status else "auto_passed",
             )

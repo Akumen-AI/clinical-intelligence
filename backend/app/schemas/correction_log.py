@@ -76,3 +76,34 @@ class ExportBatchResponse(BaseModel):
     batch_id: str
     exported_count: int
     rows: list[CorrectionExportRow]
+
+# --- Compliance list ---
+
+class CorrectionLogListItem(BaseModel):
+    """
+    One correction, for the compliance log. Clinical values and reviewer notes are only
+    included for roles that may read patient records; everyone else sees whether the value changed.
+    """
+    id: uuid.UUID
+    document_id: uuid.UUID
+    field_name: str
+    action: CorrectionAction
+    confidence_score: float | None
+    reviewer_id: uuid.UUID
+    reviewer_email: str | None = None
+    reviewer_role: str | None
+    reviewed_at: datetime
+    retraining_exported: bool
+    export_batch_id: str | None
+    value_changed: bool
+    values_visible: bool
+    before_value: str | None = None
+    after_value: str | None = None
+    notes: str | None = None
+
+class CorrectionLogSummary(BaseModel):
+    total: int
+    accepted: int
+    edited: int
+    rejected: int
+    not_exported: int
