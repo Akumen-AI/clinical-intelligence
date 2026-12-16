@@ -66,3 +66,8 @@ class VectorStoreProvider(ABC):
         """
         pass
 
+    def count_by_metadata(self, scope: RetrievalScope, key: str) -> Dict[str, int]:
+        """How many chunks in a scope carry each value of a metadata key (e.g. per source file).
+        Optional: stores that cannot tell return {}."""
+        return {}
+

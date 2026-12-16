@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../App';
@@ -87,5 +87,19 @@ describe('App routing', () => {
   it('explains an unknown address', async () => {
     renderApp('/no-such-page');
     expect(await screen.findByText('This page does not exist')).toBeInTheDocument();
+  });
+
+  it('opens the policy assistant from anywhere with Ctrl+/, for roles that may ask', async () => {
+    renderApp('/home');
+    await screen.findByText(/Nothing is waiting for verification/);
+    fireEvent.keyDown(window, { key: '/', ctrlKey: true });
+    expect(await screen.findByRole('dialog', { name: 'Ask about policy' })).toBeInTheDocument();
+  });
+
+  it('does not offer the policy assistant to roles that cannot ask', async () => {
+    renderApp('/home', { id: 'u5', email: 'audit@hospital.org', role: 'compliance' });
+    await screen.findByRole('heading', { level: 1 });
+    fireEvent.keyDown(window, { key: '/', ctrlKey: true });
+    expect(screen.queryByRole('dialog', { name: 'Ask about policy' })).not.toBeInTheDocument();
   });
 });

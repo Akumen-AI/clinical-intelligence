@@ -130,22 +130,36 @@ Request: {request}"""
         return None
 
 
+REPORT_FILTER_KEYS = {"diagnosis_contains", "icd10_code", "snomed_code", "medication_contains", "rxnorm_code", "loinc_code", "department", "date_from", "date_to"}
+REPORT_GROUPINGS = {"department", "diagnosis", "medication", "lab_result", "month", "date"}
+
+
+def validate_filters(raw_filters: dict[str, Any]) -> dict[str, Any]:
+    """Keep only known, well-formed filters (shared by language and explicit requests)."""
+    filters = {}
+    for key, value in (raw_filters or {}).items():
+        if key not in REPORT_FILTER_KEYS or value in (None, ""):
+            continue
+        if not isinstance(value, str) or len(value) > 255:
+            raise ReportParseError("I couldn't validate the filters in that request. Please rephrase it using plain clinical terms and dates.")
+        if key in {"date_from", "date_to"}:
+            try:
+                valid = _coerce_date(value) is not None
+            except ValueError:  # _coerce_date raises on unreadable dates rather than returning None
+                valid = False
+            if not valid:
+                raise ReportParseError("I couldn't validate the requested date range. Please use dates such as 2026-07-01.")
+        filters[key] = value.strip()
+    return filters
+
+
 def resolve_report_request(request: str) -> dict[str, Any]:
     llm_result = _call_report_llm(request)
     result = llm_result if llm_result is not None else _fallback_resolution(request)
     if not result:
         raise ReportParseError("I couldn't identify safe clinical filters from that request. Please rephrase it with a diagnosis, medication, department, or date range.")
     raw_filters = result.get("filters") if isinstance(result.get("filters"), dict) else {}
-    allowed = {"diagnosis_contains", "icd10_code", "snomed_code", "medication_contains", "rxnorm_code", "loinc_code", "department", "date_from", "date_to"}
-    filters = {}
-    for key, value in raw_filters.items():
-        if key not in allowed or value in (None, ""):
-            continue
-        if not isinstance(value, str) or len(value) > 255:
-            raise ReportParseError("I couldn't validate the filters in that request. Please rephrase it using plain clinical terms and dates.")
-        if key in {"date_from", "date_to"} and _coerce_date(value) is None:
-            raise ReportParseError("I couldn't validate the requested date range. Please use dates such as 2026-07-01.")
-        filters[key] = value.strip()
+    filters = validate_filters(raw_filters)
     if not filters:
         raise ReportParseError("I couldn't identify safe clinical filters from that request. Please rephrase it with a diagnosis, medication, department, or date range.")
     return {"filters": filters}
@@ -237,11 +251,23 @@ def choose_chart_type(data: list[dict[str, Any]]) -> str:
 
 def generate_report(db: Session, request: str, current_user: Any = None) -> dict[str, Any]:
     resolved = parse_nl_request(request)
-    data = run_structured_query(db, resolved["filters"], current_user)
+    return build_report(db, resolved["filters"], current_user, request=request)
+
+
+def run_filtered_report(db: Session, raw_filters: dict[str, Any], group_by: Optional[str], current_user: Any = None) -> dict[str, Any]:
+    """Run explicit filters (a person edited what the language request resolved to). No model call."""
+    filters = validate_filters(raw_filters)
+    if group_by:
+        if group_by not in REPORT_GROUPINGS:
+            raise ReportParseError(f"Reports can be grouped by {', '.join(sorted(REPORT_GROUPINGS))}.")
+        filters["group_by"] = group_by
+    return build_report(db, filters, current_user)
+
+
+def build_report(db: Session, filters: dict[str, Any], current_user: Any = None, request: Optional[str] = None) -> dict[str, Any]:
+    data = run_structured_query(db, filters, current_user)
     chart_type = choose_chart_type(data)
     chart = render_chart(data, chart_type)
-    
-    filters = resolved["filters"]
     
     cohort_desc = "All Patients"
     if current_user:

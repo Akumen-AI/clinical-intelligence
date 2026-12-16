@@ -85,7 +85,15 @@ export function Sheet({ open, onOpenChange, title, description, width = 420, chi
             </div>
             <CloseButton />
           </div>
-          <div className="flex-1 overflow-y-auto p-5">{children}</div>
+          {/* Focusable so a sheet holding only text (a policy, a source) can still be scrolled by keyboard. */}
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label={typeof title === 'string' ? title : 'Sheet content'}
+            className="flex-1 overflow-y-auto p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          >
+            {children}
+          </div>
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>

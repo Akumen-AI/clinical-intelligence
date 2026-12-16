@@ -18,9 +18,10 @@ const VerifyPage = lazy(() => import('../features/verify/VerifyPage'));
 const DocumentsPage = lazy(() => import('../features/documents/DocumentsPage'));
 const PatientsPage = lazy(() => import('../features/patients/PatientsPage'));
 const PatientWorkspace = lazy(() => import('../features/patients/PatientWorkspace'));
-const OperationsDashboardPage = lazy(() => import('../pages/OperationsDashboardPage'));
-const NaturalLanguageReportPage = lazy(() => import('../pages/NaturalLanguageReportPage'));
-const PolicyChatbot = lazy(() => import('../components/PolicyChatbot'));
+const DashboardsPage = lazy(() => import('../features/insights/DashboardsPage'));
+const ReportsPage = lazy(() => import('../features/insights/ReportsPage'));
+const SchedulesPage = lazy(() => import('../features/insights/SchedulesPage'));
+const PoliciesPage = lazy(() => import('../features/policies/PoliciesPage'));
 const UsersPage = lazy(() => import('../features/settings/UsersPage'));
 const ProcessingPage = lazy(() => import('../features/settings/ProcessingPage'));
 const SystemPage = lazy(() => import('../features/settings/SystemPage'));
@@ -33,9 +34,10 @@ export const ROUTES = [
   // One workspace per patient; the tab (timeline, documents, notes, ask) is the last segment.
   { path: '/patients/:patientId', title: 'Patient', keys: ['patients'], Component: PatientWorkspace },
   { path: '/patients/:patientId/:tab', title: 'Patient', keys: ['patients'], Component: PatientWorkspace },
-  { path: '/insights', title: 'Dashboards', keys: ['dashboards'], Component: OperationsDashboardPage, legacy: true },
-  { path: '/insights/reports', title: 'Reports', keys: ['reports'], Component: NaturalLanguageReportPage, legacy: true },
-  { path: '/policies', title: 'Policies', keys: ['policyChat', 'policyUpload'], Component: PolicyChatbot, legacy: true },
+  { path: '/insights', title: 'Dashboards', keys: ['dashboards'], Component: DashboardsPage },
+  { path: '/insights/reports', title: 'Reports', keys: ['reports'], Component: ReportsPage },
+  { path: '/insights/schedules', title: 'Schedules', keys: ['reports'], Component: SchedulesPage },
+  { path: '/policies', title: 'Policies', keys: ['policyChat', 'policyUpload'], Component: PoliciesPage },
   { path: '/settings/users', title: 'Users & access', keys: ['admin'], Component: UsersPage },
   { path: '/settings/processing', title: 'Processing', keys: ['processingSettings'], Component: ProcessingPage },
   { path: '/settings/system', title: 'System health', keys: ['systemHealth'], Component: SystemPage },
@@ -66,7 +68,7 @@ export const NAV = [
   { id: 'verify', label: 'Verify', icon: ClipboardCheck, paths: ['/verify'], badge: 'verify' },
   { id: 'documents', label: 'Documents', icon: FileText, paths: ['/documents'] },
   { id: 'patients', label: 'Patients', icon: Users, paths: ['/patients'], match: '/patients' },
-  { id: 'insights', label: 'Insights', icon: LineChart, paths: ['/insights', '/insights/reports'], match: '/insights' },
+  { id: 'insights', label: 'Insights', icon: LineChart, paths: ['/insights', '/insights/reports', '/insights/schedules'], match: '/insights' },
   { id: 'policies', label: 'Policies', icon: BookOpen, paths: ['/policies'] },
   { id: 'settings', label: 'Settings', icon: Settings, paths: ['/settings/users', '/settings/processing', '/settings/system'], match: '/settings' },
 ];

@@ -21,3 +21,4 @@ export { default as ProvenanceChip } from './domain/ProvenanceChip';
 export { default as Sparkline } from './domain/Sparkline';
 export { default as PipelineStepper } from './domain/PipelineStepper';
 export { default as DocumentPage } from './domain/DocumentPage';
+export { ChartFrame, RankedBars, TrendLine } from './domain/Charts';

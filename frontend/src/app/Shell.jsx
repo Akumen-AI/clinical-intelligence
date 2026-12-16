@@ -9,6 +9,7 @@ import { ROUTES, navFor, navItemForPath } from './routes';
 import Rail from './Rail';
 import TopBar from './TopBar';
 import CommandPalette from './CommandPalette';
+import AskPolicySheet from './AskPolicySheet';
 import ErrorBoundary from './ErrorBoundary';
 import PageLoading from './PageLoading';
 
@@ -27,6 +28,7 @@ export default function Shell() {
   const { pathname } = useLocation();
   const [railOpen, setRailOpen] = useState(readRailOpen);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [policyOpen, setPolicyOpen] = useState(false);
 
   const navItems = useMemo(() => navFor(user?.role), [user?.role]);
   const active = navItemForPath(navItems, pathname);
@@ -40,16 +42,20 @@ export default function Shell() {
     document.title = route ? `${route.title} · Clinical Intelligence` : 'Clinical Intelligence';
   }, [route]);
 
+  const canAskPolicy = hasAccess(user?.role, 'policyChat');
   useEffect(() => {
     const onKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setPaletteOpen((o) => !o);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === '/' && canAskPolicy) {
+        e.preventDefault();
+        setPolicyOpen((o) => !o);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [canAskPolicy]);
 
   const toggleRail = useCallback(() => setRailOpen((o) => {
     try { localStorage.setItem(RAIL_KEY, o ? 'collapsed' : 'open'); } catch { /* ignore */ }
@@ -105,7 +111,15 @@ export default function Shell() {
           </ErrorBoundary>
         </main>
       </div>
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} navItems={navItems} user={user} onSignOut={signOut} />
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        navItems={navItems}
+        user={user}
+        onSignOut={signOut}
+        onAskPolicy={canAskPolicy ? () => setPolicyOpen(true) : null}
+      />
+      {canAskPolicy && <AskPolicySheet open={policyOpen} onOpenChange={setPolicyOpen} />}
     </div>
   );
 }

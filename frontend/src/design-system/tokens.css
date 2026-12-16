@@ -28,6 +28,8 @@
   --info-subtle: 238 244 255;
   --paper: 251 251 248;
   --ink: 31 36 43;
+  /* Data series (never the action accent). Validated with the dataviz palette script on both surfaces. */
+  --chart-1: 37 125 224;
 }
 
 [data-theme='dark'] {
@@ -54,4 +56,5 @@
   --info-subtle: 18 28 51;
   --paper: 251 251 248;
   --ink: 31 36 43;
+  --chart-1: 51 140 237;
 }

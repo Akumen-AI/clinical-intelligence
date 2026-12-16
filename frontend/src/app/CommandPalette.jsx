@@ -2,12 +2,13 @@ import PropTypes from 'prop-types';
 import { useEffect, useState } from 'react';
 import { Command } from 'cmdk';
 import { useNavigate } from 'react-router-dom';
-import { CornerDownLeft, KeyRound, LogOut, Monitor, Moon, Sun, User } from 'lucide-react';
+import { BookOpen, CornerDownLeft, KeyRound, LogOut, Monitor, Moon, Sun, User } from 'lucide-react';
 import { usePatients } from '../api/queries';
 import { getPatientPath } from '../utils/rbac';
 import { canOpenPath } from './routes';
 import { useTheme } from './theme/useTheme';
-import { Spinner } from '../design-system';
+import { Kbd, Spinner } from '../design-system';
+import { POLICY_SHORTCUT } from './shortcuts';
 
 const MIN_SEARCH = 2;
 
@@ -35,7 +36,7 @@ Item.propTypes = {
  * ⌘K: jump to a page, find a patient by name or MRN, or run an action.
  * Only what the signed-in role may open is listed.
  */
-export default function CommandPalette({ open, onOpenChange, navItems, user, onSignOut }) {
+export default function CommandPalette({ open, onOpenChange, navItems, user, onSignOut, onAskPolicy }) {
   const navigate = useNavigate();
   const { setPreference } = useTheme();
   const [search, setSearch] = useState('');
@@ -106,6 +107,9 @@ export default function CommandPalette({ open, onOpenChange, navItems, user, onS
         </Command.Group>
 
         <Command.Group heading="Actions">
+          {onAskPolicy && (
+            <Item value="ask a policy question" icon={<BookOpen size={16} />} hint={<Kbd>{POLICY_SHORTCUT}</Kbd>} onSelect={run(onAskPolicy)}>Ask a policy question</Item>
+          )}
           <Item value="theme light" icon={<Sun size={16} />} onSelect={run(() => setPreference('light'))}>Use light theme</Item>
           <Item value="theme dark" icon={<Moon size={16} />} onSelect={run(() => setPreference('dark'))}>Use dark theme</Item>
           <Item value="theme system" icon={<Monitor size={16} />} onSelect={run(() => setPreference('system'))}>Match system theme</Item>
@@ -123,4 +127,5 @@ CommandPalette.propTypes = {
   navItems: PropTypes.array.isRequired,
   user: PropTypes.shape({ role: PropTypes.string }),
   onSignOut: PropTypes.func.isRequired,
+  onAskPolicy: PropTypes.func,
 };

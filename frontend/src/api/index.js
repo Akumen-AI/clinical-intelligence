@@ -389,4 +389,36 @@ export const fetchNotes = async (patientId) => {
   return data;
 };
 
+// ── Insights ─────────────────────────────────────────────────────────────────────────────────
+/** Dashboard metrics: the whole hospital (no department) or one department. */
+export const fetchDashboard = async ({ department, start, end }) => (await apiClient.get(
+  department ? '/dashboards/department' : '/dashboards/hospital',
+  { params: { ...(department ? { department } : {}), start_date: start, end_date: end } },
+)).data;
+
+/** The dashboard as a file (pdf, csv or xlsx). Returns a Blob. */
+export const exportDashboard = async ({ format, department, start, end }) => (await apiClient.get('/dashboards/hospital/export', {
+  params: { format, department: department || undefined, start_date: start, end_date: end },
+  responseType: 'blob',
+})).data;
+
+/** A report from a question in plain language. */
+export const generateReport = async (nlQuery) => (await apiClient.post('/reports/generate', { nl_query: nlQuery })).data;
+
+/** A report from explicit filters (after a person edited the interpreted plan). */
+export const runFilteredReport = async (filters, groupBy = null) =>
+  (await apiClient.post('/reports/run', { filters, group_by: groupBy || null })).data;
+
+// ── Policies ─────────────────────────────────────────────────────────────────────────────────
+export const askPolicy = async (question) => (await apiClient.post('/policy-chat', { question })).data;
+export const fetchPolicyDocuments = async () => (await apiClient.get('/policy-chat/documents')).data;
+export const fetchPolicySource = async (filename) =>
+  (await apiClient.get(`/policy-chat/source/${encodeURIComponent(filename)}`, { responseType: 'text', transformResponse: (d) => d })).data;
+export const reindexPolicies = async () => (await apiClient.post('/policy-chat/reindex')).data;
+export const uploadPolicyDocuments = async (files) => {
+  const form = new FormData();
+  files.forEach((f) => form.append('files', f));
+  return (await apiClient.post('/policy-chat/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
+};
+
 export default apiClient;

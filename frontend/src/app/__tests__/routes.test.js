@@ -16,9 +16,9 @@ describe('navFor', () => {
   it('links a section to the first page the role may open', () => {
     const insights = (role) => navFor(role).find((i) => i.id === 'insights');
     expect(insights('doctor').to).toBe('/insights/reports');
-    expect(insights('doctor').sections).toHaveLength(1);
+    expect(insights('doctor').sections.map((s) => s.label)).toEqual(['Reports', 'Schedules']);
     expect(insights('hospital_admin').to).toBe('/insights');
-    expect(insights('hospital_admin').sections.map((s) => s.label)).toEqual(['Dashboards', 'Reports']);
+    expect(insights('hospital_admin').sections.map((s) => s.label)).toEqual(['Dashboards', 'Reports', 'Schedules']);
     const settings = (role) => navFor(role).find((i) => i.id === 'settings');
     expect(settings('hospital_admin').sections.map((s) => s.label)).toEqual(['Users & access', 'Processing', 'System health']);
     expect(settings('it').to).toBe('/settings/system');

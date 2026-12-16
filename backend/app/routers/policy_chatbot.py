@@ -150,3 +150,84 @@ async def upload_policy_documents(
         uploaded_documents=uploaded_documents,
         chunks_ingested=chunks_ingested,
     )
+
+
+class PolicyDocumentOut(BaseModel):
+    filename: str
+    title: str
+    size_bytes: int
+    modified_at: str
+    sections_indexed: int
+
+
+_GENERIC_HEADINGS = {"table of contents", "contents", "index"}
+
+
+def _plain_heading(line: str) -> str:
+    """A heading or bold line without its Markdown marks: '# **1\\. Scope**' -> '1. Scope'."""
+    text = line.lstrip("#").strip().replace("\\", "")
+    return text.strip("*_ ").strip()
+
+
+def _policy_title(path: Path) -> str:
+    """
+    The policy's title: its first top-level heading, or a bold opening line. Contents
+    headings are skipped, an all-capitals letterhead gives way to the heading right
+    below it, and all-capitals titles are put in title case. Else the file name in words.
+    """
+    try:
+        lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()[:40]]
+    except (OSError, UnicodeDecodeError):
+        lines = []
+    for i, line in enumerate(lines):
+        is_h1 = line.startswith("# ")
+        is_bold_opening = line.startswith("**") and line.endswith("**") and len(line) > 4
+        if not (is_h1 or is_bold_opening):
+            continue
+        title = _plain_heading(line)
+        if not title or title.lower() in _GENERIC_HEADINGS:
+            continue
+        below = lines[i + 1] if i + 1 < len(lines) else ""
+        if is_h1 and title.isupper() and below.startswith("# "):
+            continue  # a letterhead such as "# DEMO HOSPITAL" above the real title
+        return title.title() if title.isupper() else title
+    return path.stem.replace("_", " ").replace("-", " ")
+
+
+@router.get("/api/v1/policy-chat/documents", response_model=list[PolicyDocumentOut])
+def list_policy_documents(current_user: User = Depends(check_rbac), db: Session = Depends(get_db)) -> list[PolicyDocumentOut]:
+    """The policy library: every policy file and how many of its sections are searchable."""
+    from datetime import datetime, timezone
+    from app.providers.rag import get_vector_store
+    from app.providers.rag.base import RetrievalScope
+    documents_dir = Path(DEFAULT_POLICY_DOCUMENTS_DIR)
+    counts = get_vector_store().count_by_metadata(RetrievalScope.POLICY, "source_document_id")
+    out = []
+    if documents_dir.is_dir():
+        for path in sorted(documents_dir.iterdir()):
+            if not path.is_file() or path.suffix.lower() not in {".md", ".txt"}:
+                continue
+            stat = path.stat()
+            out.append(PolicyDocumentOut(
+                filename=path.name,
+                title=_policy_title(path),
+                size_bytes=stat.st_size,
+                modified_at=datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
+                sections_indexed=int(counts.get(path.name, 0)),
+            ))
+    return out
+
+
+@router.post("/api/v1/policy-chat/reindex", response_model=PolicyUploadResponse)
+def reindex_policy_documents(current_user: User = Depends(check_rbac), db: Session = Depends(get_db)) -> PolicyUploadResponse:
+    """Rebuild the policy search index from the files in the library."""
+    chunks = ingest_policy_documents(Path(DEFAULT_POLICY_DOCUMENTS_DIR))
+    audit_service.write_entry(
+        db=db,
+        actor_user_id=current_user.id,
+        action_type="policy_index_rebuilt",
+        target_entity="policy_index",
+        patient_id=None,
+        rationale=f"Rebuilt the policy index: {chunks} sections",
+    )
+    return PolicyUploadResponse(uploaded_documents=[], chunks_ingested=chunks)

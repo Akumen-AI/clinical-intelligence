@@ -42,6 +42,10 @@ RBAC_MATRIX: Dict[str, Union[Set[UserRole], Dict[str, Set[UserRole]]]] = {
     
     # Policy Chatbot
     "/api/v1/policy-chat/upload": {UserRole.HOSPITAL_ADMIN, UserRole.IT, UserRole.COMPLIANCE},
+    "/api/v1/policy-chat/reindex": {UserRole.HOSPITAL_ADMIN, UserRole.IT, UserRole.COMPLIANCE},
+    # The library list (titles, index status): everyone who reads or maintains policies.
+    # Policy text itself stays with readers (/policy-chat/source falls under /policy-chat).
+    "/api/v1/policy-chat/documents": {UserRole.DOCTOR, UserRole.NURSE, UserRole.HOSPITAL_ADMIN, UserRole.IT, UserRole.COMPLIANCE},
     "/api/v1/policy-chat": {UserRole.DOCTOR, UserRole.NURSE, UserRole.HOSPITAL_ADMIN},
     
     # User & access administration
