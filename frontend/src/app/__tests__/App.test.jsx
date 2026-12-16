@@ -10,6 +10,7 @@ import { ToastProvider, TooltipProvider } from '../../design-system';
 vi.mock('../../api', () => ({
   fetchAllPendingReviews: vi.fn().mockResolvedValue({ items: [], total: 0 }),
   fetchDocuments: vi.fn().mockResolvedValue([]),
+  fetchDuplicates: vi.fn().mockResolvedValue([]),
   fetchPatients: vi.fn().mockResolvedValue([]),
   fetchReviewContext: vi.fn(),
   fetchReviewImageBlob: vi.fn(),
@@ -60,7 +61,7 @@ describe('App routing', () => {
   it('lands a department head on Home instead of looping', async () => {
     renderApp('/', { id: 'u2', email: 'head@hospital.org', role: 'department_head' });
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
-    expect([...railLinks()].map((a) => a.textContent)).toEqual(['Home', 'Insights']);
+    expect([...railLinks()].map((a) => a.textContent)).toEqual(['Home', 'Insights', 'Record quality']);
   });
 
   it('shows "not available" for a page the role may not open', async () => {

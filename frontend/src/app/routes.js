@@ -4,11 +4,11 @@
  *
  * `keys` are RBAC_MATRIX route keys (src/utils/rbac.js, mirroring backend app/core/rbac.py);
  * a route is open to a role holding ANY of them. `keys: null` = every signed-in role.
- * `legacy: true` marks a pre-redesign page still rendered inside the new shell; each one is
- * replaced in a later phase and the flag disappears with it.
  */
 import { lazy } from 'react';
-import { BookOpen, ClipboardCheck, FileText, Home, LineChart, Settings, Users } from 'lucide-react';
+import {
+  BookOpen, ClipboardCheck, FileText, Home, LineChart, ListChecks, Settings, ShieldCheck, Users,
+} from 'lucide-react';
 import { hasAccess } from '../utils/rbac';
 
 const HomePage = lazy(() => import('../features/home/HomePage'));
@@ -22,6 +22,11 @@ const DashboardsPage = lazy(() => import('../features/insights/DashboardsPage'))
 const ReportsPage = lazy(() => import('../features/insights/ReportsPage'));
 const SchedulesPage = lazy(() => import('../features/insights/SchedulesPage'));
 const PoliciesPage = lazy(() => import('../features/policies/PoliciesPage'));
+const DuplicatesPage = lazy(() => import('../features/quality/DuplicatesPage'));
+const CompletenessPage = lazy(() => import('../features/quality/CompletenessPage'));
+const AuditLogPage = lazy(() => import('../features/compliance/AuditLogPage'));
+const CorrectionsPage = lazy(() => import('../features/compliance/CorrectionsPage'));
+const UploadLogPage = lazy(() => import('../features/compliance/UploadLogPage'));
 const UsersPage = lazy(() => import('../features/settings/UsersPage'));
 const ProcessingPage = lazy(() => import('../features/settings/ProcessingPage'));
 const SystemPage = lazy(() => import('../features/settings/SystemPage'));
@@ -38,6 +43,11 @@ export const ROUTES = [
   { path: '/insights/reports', title: 'Reports', keys: ['reports'], Component: ReportsPage },
   { path: '/insights/schedules', title: 'Schedules', keys: ['reports'], Component: SchedulesPage },
   { path: '/policies', title: 'Policies', keys: ['policyChat', 'policyUpload'], Component: PoliciesPage },
+  { path: '/quality/duplicates', title: 'Duplicates', keys: ['recordQuality'], Component: DuplicatesPage },
+  { path: '/quality/completeness', title: 'Completeness', keys: ['recordQuality'], Component: CompletenessPage },
+  { path: '/compliance/audit', title: 'Audit log', keys: ['auditLog'], Component: AuditLogPage },
+  { path: '/compliance/corrections', title: 'Correction log', keys: ['correctionLog'], Component: CorrectionsPage },
+  { path: '/compliance/uploads', title: 'Upload log', keys: ['uploadLog'], Component: UploadLogPage },
   { path: '/settings/users', title: 'Users & access', keys: ['admin'], Component: UsersPage },
   { path: '/settings/processing', title: 'Processing', keys: ['processingSettings'], Component: ProcessingPage },
   { path: '/settings/system', title: 'System health', keys: ['systemHealth'], Component: SystemPage },
@@ -70,6 +80,10 @@ export const NAV = [
   { id: 'patients', label: 'Patients', icon: Users, paths: ['/patients'], match: '/patients' },
   { id: 'insights', label: 'Insights', icon: LineChart, paths: ['/insights', '/insights/reports', '/insights/schedules'], match: '/insights' },
   { id: 'policies', label: 'Policies', icon: BookOpen, paths: ['/policies'] },
+  { id: 'quality', label: 'Record quality', icon: ListChecks, paths: ['/quality/duplicates', '/quality/completeness'], match: '/quality' },
+  {
+    id: 'compliance', label: 'Compliance', icon: ShieldCheck, paths: ['/compliance/audit', '/compliance/corrections', '/compliance/uploads'], match: '/compliance',
+  },
   { id: 'settings', label: 'Settings', icon: Settings, paths: ['/settings/users', '/settings/processing', '/settings/system'], match: '/settings' },
 ];
 

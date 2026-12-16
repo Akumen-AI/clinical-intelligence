@@ -215,15 +215,17 @@ async def get_upload_logs(
     request: Request,
     skip: int = 0,
     limit: int = 100,
+    status_filter: Optional[str] = Query(None, alias="status", description="ACCEPTED or REJECTED"),
+    filename: Optional[str] = Query(None, description="Part of the file name"),
     db: Session = Depends(get_db)
 ):
     """
     GET /api/v1/documents/upload-logs
-    
-    Retrieve audit history of all accepted and rejected file upload attempts.
+
+    Retrieve audit history of all accepted and rejected file upload attempts, newest first.
     """
     AuthorizationService.assert_can_access_audit_logs(request.state.user)
-    return ValidationService.get_upload_logs(db, skip=skip, limit=limit)
+    return ValidationService.get_upload_logs(db, skip=skip, limit=limit, status=status_filter, filename=filename)
 
 @router.get("/{document_id}/page", include_in_schema=False)
 async def get_document_page(document_id: str, request: Request, db: Session = Depends(get_db)):

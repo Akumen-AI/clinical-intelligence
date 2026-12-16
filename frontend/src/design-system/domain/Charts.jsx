@@ -123,6 +123,10 @@ export function RankedBars({ data, unit, max = 10, label }) {
   const ranked = [...data].sort((a, b) => b.count - a.count);
   const shown = ranked.slice(0, max);
   const rowH = 32;
+  // Label column fits the longest label (about 7px a character at 12px), within 80-260px.
+  const longest = Math.max(0, ...shown.map((d) => String(d.label ?? '').length));
+  const labelWidth = Math.min(260, Math.max(80, Math.ceil(longest * 7) + 12));
+  const maxChars = Math.floor((labelWidth - 12) / 7);
   return (
     <div className="flex flex-col gap-1">
       <div role="img" aria-label={label} style={{ height: shown.length * rowH + 16 }}>
@@ -132,11 +136,11 @@ export function RankedBars({ data, unit, max = 10, label }) {
             <YAxis
               type="category"
               dataKey="label"
-              width={180}
+              width={labelWidth}
               tick={{ ...AXIS, fill: 'rgb(var(--fg-secondary))' }}
               axisLine={false}
               tickLine={false}
-              tickFormatter={(v) => (String(v).length > 26 ? `${String(v).slice(0, 25)}…` : v)}
+              tickFormatter={(v) => (String(v).length > maxChars ? `${String(v).slice(0, maxChars - 1)}…` : v)}
             />
             <Tooltip content={<ChartTooltip unit={unit} />} cursor={{ fill: 'rgb(var(--surface-sunken))' }} />
             <Bar dataKey="count" fill={SERIES} barSize={20} radius={[0, 4, 4, 0]} isAnimationActive={false}>

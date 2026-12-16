@@ -27,3 +27,36 @@ class PatientDuplicateFlagResponse(BaseModel):
         if v is None:
             return None
         return str(v)
+
+
+class IgnoreDuplicateRequest(BaseModel):
+    reason: Optional[str] = None
+
+
+class DuplicatePatientSummary(BaseModel):
+    patient_id: str
+    name: Optional[str] = None
+    mrn: Optional[str] = None
+    patient_number: Optional[str] = None
+    dob: Optional[str] = None
+    sex: Optional[str] = None
+    status: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class DuplicatePatientDetail(DuplicatePatientSummary):
+    # Records a merge would move from this patient: documents, visits, notes, medications, ...
+    # Diagnoses are never moved or counted here (AC-3).
+    records: dict[str, int] = {}
+
+
+class DuplicateFlagListItem(PatientDuplicateFlagResponse):
+    patient_a: Optional[DuplicatePatientSummary] = None
+    patient_b: Optional[DuplicatePatientSummary] = None
+
+
+class DuplicateFlagDetail(PatientDuplicateFlagResponse):
+    patient_a: Optional[DuplicatePatientDetail] = None
+    patient_b: Optional[DuplicatePatientDetail] = None
+    # Field name -> "same" | "similar" | "different" | "missing"
+    comparison: dict[str, str] = {}

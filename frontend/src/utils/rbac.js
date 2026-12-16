@@ -17,6 +17,12 @@ export const RBAC_MATRIX = {
   processingSettings: ['hospital_admin'],
   // Service health checks; IT keeps the system running.
   systemHealth: ['hospital_admin', 'it'],
+  // Duplicate records and documentation gaps (backend: POST /duplicates/*, GET /completeness/overview).
+  recordQuality: ['hospital_admin', 'department_head'],
+  // Backend: /audit-log is compliance only; correction and upload logs also admin.
+  auditLog: ['compliance'],
+  correctionLog: ['hospital_admin', 'compliance'],
+  uploadLog: ['hospital_admin', 'compliance'],
 };
 
 export const hasAccess = (role, routeKey) =>

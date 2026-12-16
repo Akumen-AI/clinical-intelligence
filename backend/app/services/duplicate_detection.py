@@ -26,6 +26,32 @@ def normalize_name(name: str | None) -> str:
     return " ".join(tokens)
 
 
+class FlagAlreadyResolved(ValueError):
+    """The pair was already merged or marked as not a duplicate."""
+
+
+# Records a merge moves to the kept patient. Diagnoses are never moved (AC-3).
+MERGE_MOVES = {
+    "documents": Document,
+    "visits": Visit,
+    "notes": Note,
+    "medications": Medication,
+    "lab_results": LabResult,
+    "vitals": Vital,
+    "procedures": Procedure,
+    "allergies": Allergy,
+}
+
+
+def _pending_flag(db: Session, flag_id: str) -> PatientDuplicateFlag:
+    flag = db.query(PatientDuplicateFlag).filter(PatientDuplicateFlag.id == flag_id).first()
+    if not flag:
+        raise ValueError(f"Flag {flag_id} not found")
+    if flag.status != "pending":
+        raise FlagAlreadyResolved(f"This pair was already {'merged' if flag.status == 'merged' else 'resolved'}.")
+    return flag
+
+
 class DuplicateDetectionService:
     """
     Heuristic matching: name similarity + exact DOB + partial MRN/ID overlap.
@@ -155,9 +181,7 @@ class DuplicateDetectionService:
         flag_str_id = str(flag_id)
         keep_str_id = str(keep_patient_id)
 
-        flag = db.query(PatientDuplicateFlag).filter(PatientDuplicateFlag.id == flag_str_id).first()
-        if not flag:
-            raise ValueError(f"Flag {flag_id} not found")
+        flag = _pending_flag(db, flag_str_id)
 
         id_a = str(flag.patient_a_id)
         id_b = str(flag.patient_b_id)
@@ -213,12 +237,11 @@ class DuplicateDetectionService:
         db: Session,
         flag_id: uuid.UUID | str,
         current_user: any,
+        reason: str | None = None,
     ) -> PatientDuplicateFlag:
-        """Set flag status = 'ignored', resolved_by, resolved_at. Log audit."""
+        """Set flag status = 'ignored', resolved_by, resolved_at. Log audit, with the reviewer's reason if given."""
         flag_str_id = str(flag_id)
-        flag = db.query(PatientDuplicateFlag).filter(PatientDuplicateFlag.id == flag_str_id).first()
-        if not flag:
-            raise ValueError(f"Flag {flag_id} not found")
+        flag = _pending_flag(db, flag_str_id)
 
         flag.status = "ignored"
         flag.resolved_by = str(current_user.id) if hasattr(current_user, "id") else None
@@ -230,7 +253,7 @@ class DuplicateDetectionService:
             actor_user_id=actor_id,
             action_type="ignore_duplicate_flag",
             target_entity=f"duplicate_flag:{flag_str_id}",
-            rationale=f"Flag {flag_str_id} ignored",
+            rationale=f"Flag {flag_str_id} marked not a duplicate" + (f": {reason.strip()}" if reason and reason.strip() else ""),
             patient_id=str(flag.patient_a_id)
         )
 

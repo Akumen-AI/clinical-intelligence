@@ -75,8 +75,10 @@ export const deleteAllDocuments = async () => {
   return response.data;
 };
 
-export const fetchUploadLogs = async () => {
-  const response = await apiClient.get('/documents/upload-logs');
+/** Upload attempts, newest first. status: ACCEPTED | REJECTED; filename: part of the name. */
+export const fetchUploadLogs = async ({ skip = 0, limit = 100, status, filename } = {}) => {
+  const params = { skip, limit, ...(status ? { status } : {}), ...(filename ? { filename } : {}) };
+  const response = await apiClient.get('/documents/upload-logs', { params });
   return response.data;
 };
 
@@ -420,5 +422,38 @@ export const uploadPolicyDocuments = async (files) => {
   files.forEach((f) => form.append('files', f));
   return (await apiClient.post('/policy-chat/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
 };
+
+// ── Record quality ───────────────────────────────────────────────────────────────────────────
+/** Flagged pairs of patient records. status: pending | merged | ignored | '' (all). */
+export const fetchDuplicates = async (status = 'pending') => (await apiClient.get('/duplicates', { params: { status } })).data;
+export const fetchDuplicate = async (flagId) => (await apiClient.get(`/duplicates/${flagId}`)).data;
+export const mergeDuplicate = async (flagId, keepPatientId) =>
+  (await apiClient.post(`/duplicates/${flagId}/merge`, { keep_patient_id: keepPatientId })).data;
+/** Mark a pair as two different people; the reason is recorded in the audit log. */
+export const ignoreDuplicate = async (flagId, reason) =>
+  (await apiClient.post(`/duplicates/${flagId}/ignore`, { reason: reason || null })).data;
+export const scanDuplicates = async () => (await apiClient.post('/duplicates/scan')).data;
+
+export const fetchChecklists = async () => (await apiClient.get('/completeness/checklists')).data;
+export const fetchCompletenessOverview = async (department, complaintType) =>
+  (await apiClient.get('/completeness/overview', { params: { department, complaint_type: complaintType } })).data;
+export const setCompletenessEnabled = async (department, enabled) =>
+  (await apiClient.put('/completeness/settings', { department, enabled })).data;
+
+// ── Compliance ───────────────────────────────────────────────────────────────────────────────
+const compact = (params) => Object.fromEntries(Object.entries(params).filter(([, v]) => v !== '' && v != null));
+
+/** Audit events, newest first. Filters: actor_user_id, action_type, patient_id, start_date, end_date, skip, limit. */
+export const fetchAuditEvents = async (params = {}) => (await apiClient.get('/audit-log', { params: compact(params) })).data;
+export const fetchAuditActions = async () => (await apiClient.get('/audit-log/actions')).data;
+export const fetchAuditActors = async () => (await apiClient.get('/audit-log/actors')).data;
+
+/** Human decisions on extracted values. Filters: action, field_name, start_date, end_date, reviewer_id, exported, skip, limit. */
+export const fetchCorrections = async (params = {}) => (await apiClient.get('/correction-logs/', { params: compact(params) })).data;
+export const fetchCorrectionSummary = async (params = {}) =>
+  (await apiClient.get('/correction-logs/summary', { params: compact(params) })).data;
+/** Export corrections not yet exported, as PHI-safe rows; each correction is exported once. */
+export const exportCorrectionsForRetraining = async (limit = 1000) =>
+  (await apiClient.post('/correction-logs/export/retraining', null, { params: { limit } })).data;
 
 export default apiClient;

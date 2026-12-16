@@ -1,10 +1,12 @@
 import PropTypes from 'prop-types';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, LineChart, UserCog, Users } from 'lucide-react';
+import {
+  BookOpen, FileClock, LineChart, ListChecks, ScrollText, ShieldCheck, UserCog, Users,
+} from 'lucide-react';
 import {
   useAuditLog, useDashboardDepartments, useDepartmentDashboard, useDocuments, usePatients,
-  useReviewQueue, useSystemHealth,
+  usePendingDuplicates, useReviewQueue, useSystemHealth,
 } from '../../api/queries';
 import { summarizeQueue } from '../verify/queueSummary';
 import { getPatientPath, hasAccess } from '../../utils/rbac';
@@ -20,6 +22,17 @@ const useQueueSummary = (user, enabled = true) => {
   const queue = useReviewQueue({ enabled });
   return { ...queue, summary: queue.data ? summarizeQueue(queue.data.items, user?.id) : null };
 };
+
+/** Link to duplicate records, with how many pairs wait for a decision. */
+function DuplicatesButton() {
+  const pending = usePendingDuplicates();
+  const n = pending.data?.length || 0;
+  return (
+    <Button as={Link} to="/quality/duplicates" icon={<ListChecks size={16} />}>
+      {n ? `Duplicate records (${n} to review)` : 'Duplicate records'}
+    </Button>
+  );
+}
 
 /** Nurse: verify the queue, highest-risk first; retry what failed. */
 export function NurseHome({ user }) {
@@ -94,6 +107,7 @@ export function AdminHome({ user }) {
       <AttentionList summary={queue.summary} failedDocuments={failed} loading={queue.isLoading || docs.isLoading} />
       <div className="flex flex-wrap gap-2">
         <Button as={Link} to="/insights" icon={<LineChart size={16} />}>Dashboards</Button>
+        <DuplicatesButton />
         <Button as={Link} to="/settings/users" icon={<UserCog size={16} />}>Users &amp; access</Button>
       </div>
     </>
@@ -143,7 +157,11 @@ export function DepartmentHeadHome() {
           />
         ))}
       </TileGrid>
-      <div><Button as={Link} to="/insights/reports" icon={<LineChart size={16} />}>Reports and schedules</Button></div>
+      <div className="flex flex-wrap gap-2">
+        <Button as={Link} to="/insights/reports" icon={<LineChart size={16} />}>Reports and schedules</Button>
+        <DuplicatesButton />
+        <Button as={Link} to="/quality/completeness" icon={<ListChecks size={16} />}>Documentation gaps</Button>
+      </div>
     </>
   );
 }
@@ -156,7 +174,7 @@ export function ComplianceHome() {
     <>
       <HomeHeader subtitle={subtitle} />
       {audit.isError && <LoadError what="The audit log" onRetry={audit.refetch} />}
-      <Card title="Recent audit events" flush>
+      <Card title="Recent audit events" flush actions={<Button as={Link} size="sm" variant="ghost" to="/compliance/audit">View all</Button>}>
         <DataTable
           caption="Most recent audit events"
           rowKey={(e) => e.log_id}
@@ -166,12 +184,17 @@ export function ComplianceHome() {
             { key: 'timestamp', header: 'When', render: (e) => <span className="whitespace-nowrap">{formatDateTime(e.timestamp)}</span> },
             { key: 'action_type', header: 'What happened', render: (e) => humanizeAction(e.action_type) },
             { key: 'target_entity', header: 'Record', render: (e) => <span className="font-mono text-label">{e.target_entity}</span> },
-            { key: 'actor_user_id', header: 'By user', render: (e) => <span className="font-mono text-label" title={e.actor_user_id}>{String(e.actor_user_id).slice(0, 8)}</span> },
+            { key: 'actor', header: 'By', render: (e) => <span className="text-fg-secondary">{e.actor_email || 'System or removed account'}</span> },
           ]}
           empty={<EmptyState title="No audit events yet" />}
         />
       </Card>
-      <div><Button as={Link} to="/policies" icon={<BookOpen size={16} />}>Policy library</Button></div>
+      <div className="flex flex-wrap gap-2">
+        <Button as={Link} to="/compliance/audit" icon={<ShieldCheck size={16} />}>Audit log</Button>
+        <Button as={Link} to="/compliance/corrections" icon={<ScrollText size={16} />}>Correction log</Button>
+        <Button as={Link} to="/compliance/uploads" icon={<FileClock size={16} />}>Upload log</Button>
+        <Button as={Link} to="/policies" icon={<BookOpen size={16} />}>Policy library</Button>
+      </div>
     </>
   );
 }

@@ -73,6 +73,8 @@ RBAC_MATRIX: Dict[str, Union[Set[UserRole], Dict[str, Set[UserRole]]]] = {
 
     # Story 10.2: Documentation Completeness Flagging
     "/api/v1/completeness/settings": {UserRole.HOSPITAL_ADMIN, UserRole.DEPARTMENT_HEAD},
+    # Department-wide gaps are an oversight view, not a bedside one.
+    "/api/v1/completeness/overview": {UserRole.HOSPITAL_ADMIN, UserRole.DEPARTMENT_HEAD},
     "/api/v1/completeness/check": {UserRole.DOCTOR, UserRole.HOSPITAL_ADMIN, UserRole.DEPARTMENT_HEAD},
     "/api/v1/completeness": {UserRole.DOCTOR, UserRole.HOSPITAL_ADMIN, UserRole.DEPARTMENT_HEAD},
 }

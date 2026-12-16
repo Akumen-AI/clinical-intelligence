@@ -7,7 +7,7 @@ import apiClient from './client';
 import {
   fetchAllPendingReviews, fetchContextPanel, fetchDocumentFields, fetchDocumentPageBlob, fetchDocuments, fetchNotes, fetchPatient,
   fetchPatientRecords, fetchPatients, fetchThresholdConfig, fetchTimeline, fetchUploadLogs, fetchUsers, fetchValueSource,
-  getWatchedFolderConfig,
+  getWatchedFolderConfig, fetchDuplicates,
 } from './index';
 
 export const queryKeys = {
@@ -48,7 +48,7 @@ export const useDocuments = ({ enabled = true, pollWhile } = {}) => useQuery({
 
 export const useUploadLogs = ({ enabled = true } = {}) => useQuery({
   queryKey: ['documents', 'upload-logs'],
-  queryFn: fetchUploadLogs,
+  queryFn: () => fetchUploadLogs(),
   enabled,
 });
 
@@ -152,5 +152,12 @@ export const useUsers = (search = '', role = '') => useQuery({
 export const useWatchedFolder = ({ enabled = true } = {}) => useQuery({
   queryKey: ['config', 'watched-folder'],
   queryFn: getWatchedFolderConfig,
+  enabled,
+});
+
+/** Duplicate pairs waiting for a decision (scoped by the server to patients the user may read). */
+export const usePendingDuplicates = ({ enabled = true } = {}) => useQuery({
+  queryKey: ['duplicates', 'list', 'pending'],
+  queryFn: () => fetchDuplicates('pending'),
   enabled,
 });

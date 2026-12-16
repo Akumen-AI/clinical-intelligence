@@ -8,6 +8,7 @@ import {
 } from '../../design-system';
 import { formatMetric } from '../home/homeData';
 import { RANGE_PRESETS, bucketVisits, rangeFor } from './insightsData';
+import { saveBlob } from '../../utils/download';
 
 const TILE_KEYS = ['admissions', 'occupancy', 'readmission_rate', 'average_stay'];
 const TILE_NOTES = {
@@ -50,14 +51,7 @@ export default function DashboardsPage() {
   const download = async (format) => {
     try {
       const blob = await exportDashboard({ format, department, start: range.start, end: range.end });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `dashboard-${(department || 'hospital').toLowerCase().replace(/\s+/g, '-')}-${range.start}-to-${range.end}.${format}`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      saveBlob(blob, `dashboard-${(department || 'hospital').toLowerCase().replace(/\s+/g, '-')}-${range.start}-to-${range.end}.${format}`);
     } catch {
       toast({ title: 'The export could not be created', tone: 'critical' });
     }
