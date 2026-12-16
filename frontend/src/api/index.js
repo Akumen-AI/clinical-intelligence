@@ -287,6 +287,14 @@ export const fetchPatientDashboard = async (patientId) => {
  * Returns { medications, allergies, prior_results, history, source }.
  * Diagnoses are intentionally absent from the response (AC-3).
  */
+/** Where one value in a patient's record came from: document, location on the page, who verified it. */
+export const fetchValueSource = async (patientId, fieldId) =>
+  (await apiClient.get(`/patients/${patientId}/sources/${fieldId}`)).data;
+
+/** Page 1 of a document as an image. */
+export const fetchDocumentPageBlob = async (documentId) =>
+  (await apiClient.get(`/documents/${documentId}/page`, { responseType: 'blob' })).data;
+
 export const fetchContextPanel = async (patientId) => {
   const response = await apiClient.get(`/patients/${patientId}/context-panel`);
   return response.data;

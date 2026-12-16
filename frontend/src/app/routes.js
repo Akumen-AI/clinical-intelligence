@@ -16,10 +16,8 @@ const HomePage = lazy(() => import('../features/home/HomePage'));
 const DesignSystemPage = import.meta.env.DEV ? lazy(() => import('../design-system/DesignSystemPage')) : null;
 const VerifyPage = lazy(() => import('../features/verify/VerifyPage'));
 const UploadPage = lazy(() => import('../pages/UploadPage'));
-const PatientsPage = lazy(() => import('../pages/PatientsPage'));
-const PatientDashboardPage = lazy(() => import('../pages/PatientDashboardPage'));
-const TimelinePage = lazy(() => import('../pages/TimelinePage'));
-const PatientQAPage = lazy(() => import('../pages/PatientQAPage'));
+const PatientsPage = lazy(() => import('../features/patients/PatientsPage'));
+const PatientWorkspace = lazy(() => import('../features/patients/PatientWorkspace'));
 const OperationsDashboardPage = lazy(() => import('../pages/OperationsDashboardPage'));
 const NaturalLanguageReportPage = lazy(() => import('../pages/NaturalLanguageReportPage'));
 const PolicyChatbot = lazy(() => import('../components/PolicyChatbot'));
@@ -29,11 +27,10 @@ export const ROUTES = [
   { path: '/home', title: 'Home', keys: null, Component: HomePage },
   { path: '/verify', title: 'Verify', keys: ['review'], Component: VerifyPage },
   { path: '/documents', title: 'Documents', keys: ['intake'], Component: UploadPage, legacy: true },
-  { path: '/patients', title: 'Patients', keys: ['patients'], Component: PatientsPage, legacy: true },
-  { path: '/patients/ask', title: 'Ask about a patient', keys: ['patientQA'], Component: PatientQAPage, legacy: true },
-  { path: '/patients/:patientId/dashboard', title: 'Patient', keys: ['patientDashboard'], Component: PatientDashboardPage, legacy: true },
-  { path: '/patients/:patientId/timeline', title: 'Patient timeline', keys: ['patients'], Component: TimelinePage, legacy: true },
-  { path: '/patients/:patientId/ask', title: 'Ask about this patient', keys: ['patientQA'], Component: PatientQAPage, legacy: true },
+  { path: '/patients', title: 'Patients', keys: ['patients'], Component: PatientsPage },
+  // One workspace per patient; the tab (timeline, documents, notes, ask) is the last segment.
+  { path: '/patients/:patientId', title: 'Patient', keys: ['patients'], Component: PatientWorkspace },
+  { path: '/patients/:patientId/:tab', title: 'Patient', keys: ['patients'], Component: PatientWorkspace },
   { path: '/insights', title: 'Dashboards', keys: ['dashboards'], Component: OperationsDashboardPage, legacy: true },
   { path: '/insights/reports', title: 'Reports', keys: ['reports'], Component: NaturalLanguageReportPage, legacy: true },
   { path: '/policies', title: 'Policies', keys: ['policyChat', 'policyUpload'], Component: PolicyChatbot, legacy: true },
@@ -52,6 +49,8 @@ export const LEGACY_REDIRECTS = {
   '/reports': '/insights/reports',
   '/policy-assistant': '/policies',
   '/admin/users': '/settings/users',
+  // Patient Q&A now lives inside each patient's record.
+  '/patients/ask': '/patients',
 };
 
 /**

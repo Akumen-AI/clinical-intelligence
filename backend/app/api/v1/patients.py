@@ -7,7 +7,7 @@ from app.database import get_db
 from app.models.patient import Patient
 from app.models.document import Document
 from app.models.clinical_entities import Diagnosis, Medication, LabResult, Allergy
-from app.schemas.patient import PatientCreate, PatientUpdate, PatientResponse, PatientProfileResponse, AskRequest, AskResponse
+from app.schemas.patient import PatientCreate, PatientUpdate, PatientResponse, PatientProfileResponse, AskRequest, AskResponse, SourceResponse
 from app.core.security import User
 from app.models.user import UserRole
 from app.core.authorization import AuthorizationService, Operation, ResourceType
@@ -216,6 +216,57 @@ def update_patient(patient_id: str, patient_in: PatientUpdate, http_request: Req
     db.commit()
     db.refresh(patient)
     return patient
+
+
+@router.get("/{patient_id}/sources/{field_id}", response_model=SourceResponse)
+def get_value_source(patient_id: str, field_id: str, http_request: Request, db: Session = Depends(get_db)):
+    """Where one value in this patient's record came from: the document, the place on the page,
+    the extraction confidence, and who verified it. 404 unless the field belongs to this patient,
+    so field ids cannot be used to read other patients' documents."""
+    from app.models.extracted_field import ExtractedField
+    from app.models.pending_review import PendingReview, ReviewStatus
+    from app.models.user import User as DBUser
+
+    AuthorizationService.assert_can_access_patient(http_request.state.user, patient_id, Operation.READ)
+    field = db.query(ExtractedField).filter(ExtractedField.field_id == field_id).first()
+    doc = db.query(Document).filter(Document.document_id == field.document_id).first() if field else None
+    if not field or not doc or doc.patient_id != patient_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Source not found for this patient.")
+
+    review = (
+        db.query(PendingReview)
+        .filter(
+            PendingReview.document_id == doc.document_id,
+            PendingReview.field_name == field.field_name,
+            PendingReview.status != ReviewStatus.PENDING,
+        )
+        .order_by(PendingReview.reviewed_at.desc())
+        .first()
+    )
+    reviewer_id = (review.reviewer_id if review else None) or field.reviewer_id
+    reviewer = None
+    if reviewer_id:
+        try:
+            import uuid as _uuid
+            reviewer = db.query(DBUser).filter(DBUser.id == _uuid.UUID(str(reviewer_id))).first()
+        except ValueError:
+            reviewer = None
+
+    return SourceResponse(
+        field_id=field.field_id,
+        field_name=field.field_name,
+        value=field.raw_value,
+        verified_value=field.verified_value,
+        confidence_score=field.confidence_score,
+        verification_status=field.verification_status or "pending",
+        bounding_box=field.bounding_box if isinstance(field.bounding_box, dict) else None,
+        document_id=doc.document_id,
+        filename=doc.filename,
+        document_type=doc.document_type,
+        uploaded_at=doc.uploaded_at,
+        verified_by=reviewer.email if reviewer else None,
+        verified_at=review.reviewed_at if review else None,
+    )
 
 
 @router.get("/{patient_id}/context-panel")

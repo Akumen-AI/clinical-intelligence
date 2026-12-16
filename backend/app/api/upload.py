@@ -225,6 +225,32 @@ async def get_upload_logs(
     AuthorizationService.assert_can_access_audit_logs(request.state.user)
     return ValidationService.get_upload_logs(db, skip=skip, limit=limit)
 
+@router.get("/{document_id}/page", include_in_schema=False)
+async def get_document_page(document_id: str, request: Request, db: Session = Depends(get_db)):
+    """Page 1 of the document as a JPEG, for showing where a value was read from."""
+    from app.services.document_render import jpeg_bytes, render_document_image
+    AuthorizationService.assert_can_access_document(db, request.state.user, document_id, Operation.READ)
+    doc = upload_service.get_document_by_id(db, document_id)
+    if not doc or not doc.raw_uri:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    ft = (doc.filetype or "").lower()
+    if ft.startswith("text") or ft in ("txt", ".txt"):
+        raise HTTPException(status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail="This document is text and has no page to show.")
+    try:
+        img = render_document_image(doc.raw_uri, doc.filetype)
+    except FileNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Original file is unavailable")
+    except Exception as exc:  # unreadable or unsupported file
+        import logging
+        logging.getLogger(__name__).warning("document_page_render_failed", extra={"document_id": document_id, "error": str(exc)})
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="This document could not be shown as a page.")
+    return Response(
+        content=jpeg_bytes(img),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"},
+    )
+
+
 @router.get("/{document_id}/file", include_in_schema=False)
 async def get_document_file(document_id: str, request: Request, db: Session = Depends(get_db)):
     """Stream the original uploaded file securely."""

@@ -7,7 +7,6 @@ export const RBAC_MATRIX = {
   reviewDecide: ['nurse'],
   canonical: ['doctor', 'nurse', 'hospital_admin'],
   patients: ['doctor', 'nurse', 'hospital_admin'],
-  patientDashboard: ['doctor', 'hospital_admin'],
   dashboards: ['hospital_admin', 'department_head'],
   policyChat: ['doctor', 'nurse', 'hospital_admin'],
   policyUpload: ['hospital_admin', 'it', 'compliance'],
@@ -36,8 +35,5 @@ export const isKnownRole = (role) => ROLES.includes(String(role || '').toLowerCa
 // unauthorized page can always send the user somewhere that works.
 export const getHomePath = (role) => (isKnownRole(role) ? '/home' : null);
 
-// Where a patient link should go: the dashboard for roles that have it, else the timeline.
-export const getPatientPath = (role, patientId) =>
-  hasAccess(role, 'patientDashboard')
-    ? `/patients/${patientId}/dashboard`
-    : `/patients/${patientId}/timeline`;
+/** Where a patient link goes: their record, for every role that can open patients. */
+export const getPatientPath = (role, patientId) => `/patients/${encodeURIComponent(patientId)}`;

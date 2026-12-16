@@ -4,7 +4,10 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import apiClient from './client';
-import { fetchAllPendingReviews, fetchDocuments, fetchPatients, fetchThresholdConfig } from './index';
+import {
+  fetchAllPendingReviews, fetchContextPanel, fetchDocumentPageBlob, fetchDocuments, fetchNotes, fetchPatient,
+  fetchPatientRecords, fetchPatients, fetchThresholdConfig, fetchTimeline, fetchValueSource,
+} from './index';
 
 export const queryKeys = {
   reviewQueue: ['review', 'pending'],
@@ -15,6 +18,13 @@ export const queryKeys = {
   auditLog: (limit) => ['audit-log', limit],
   systemHealth: ['health'],
   reviewThreshold: ['review', 'threshold'],
+  patient: (id) => ['patient', id],
+  patientRecords: (id) => ['patient', id, 'records'],
+  timeline: (id) => ['patient', id, 'timeline'],
+  notes: (id) => ['patient', id, 'notes'],
+  contextPanel: (id) => ['patient', id, 'context'],
+  valueSource: (patientId, fieldId) => ['patient', patientId, 'source', fieldId],
+  documentPage: (documentId) => ['document', documentId, 'page'],
 };
 
 export const useReviewQueue = ({ enabled = true } = {}) => useQuery({
@@ -81,4 +91,37 @@ export const useReviewThreshold = ({ enabled = true } = {}) => useQuery({
   queryFn: fetchThresholdConfig,
   enabled,
   staleTime: 10 * 60_000,
+});
+
+export const usePatient = (id) => useQuery({ queryKey: queryKeys.patient(id), queryFn: () => fetchPatient(id), enabled: Boolean(id) });
+
+export const usePatientRecords = (id) => useQuery({
+  queryKey: queryKeys.patientRecords(id), queryFn: () => fetchPatientRecords(id), enabled: Boolean(id),
+});
+
+export const useTimeline = (id, { enabled = true } = {}) => useQuery({
+  queryKey: queryKeys.timeline(id), queryFn: () => fetchTimeline(id), enabled: enabled && Boolean(id),
+});
+
+export const useNotes = (id, { enabled = true } = {}) => useQuery({
+  queryKey: queryKeys.notes(id), queryFn: () => fetchNotes(id), enabled: enabled && Boolean(id),
+});
+
+export const useContextPanel = (id, { enabled = true } = {}) => useQuery({
+  queryKey: queryKeys.contextPanel(id), queryFn: () => fetchContextPanel(id), enabled: enabled && Boolean(id),
+});
+
+export const useValueSource = (patientId, fieldId) => useQuery({
+  queryKey: queryKeys.valueSource(patientId, fieldId),
+  queryFn: () => fetchValueSource(patientId, fieldId),
+  enabled: Boolean(patientId && fieldId),
+  staleTime: 5 * 60_000,
+});
+
+export const useDocumentPage = (documentId) => useQuery({
+  queryKey: queryKeys.documentPage(documentId),
+  queryFn: () => fetchDocumentPageBlob(documentId),
+  enabled: Boolean(documentId),
+  staleTime: Infinity,
+  retry: 1,
 });

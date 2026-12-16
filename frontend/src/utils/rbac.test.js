@@ -16,14 +16,10 @@ describe('getHomePath', () => {
 });
 
 describe('getPatientPath', () => {
-  it('sends nurses to the timeline, which they may open', () => {
-    expect(getPatientPath('nurse', 'p1')).toBe('/patients/p1/timeline');
+  it('opens the patient record for every clinical role', () => {
+    expect(getPatientPath('nurse', 'p1')).toBe('/patients/p1');
+    expect(getPatientPath('doctor', 'p1')).toBe('/patients/p1');
     expect(hasAccess('nurse', 'patients')).toBe(true);
-  });
-
-  it('sends doctors and admins to the dashboard', () => {
-    expect(getPatientPath('doctor', 'p1')).toBe('/patients/p1/dashboard');
-    expect(getPatientPath('hospital_admin', 'p1')).toBe('/patients/p1/dashboard');
   });
 });
 

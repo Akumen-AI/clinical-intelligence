@@ -1,8 +1,6 @@
 import PropTypes from 'prop-types';
 import { Suspense, lazy } from 'react';
-import { Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
-import { useAuth } from '../contexts/useAuth';
-import { getPatientPath } from '../utils/rbac';
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Button, EmptyState } from '../design-system';
 import { LEGACY_REDIRECTS, ROUTES } from './routes';
 import RequireAccess from './RequireAccess';
@@ -21,13 +19,6 @@ const RedirectKeepingQuery = ({ to }) => {
   return <Navigate to={`${to}${search}${hash}`} replace />;
 };
 RedirectKeepingQuery.propTypes = { to: PropTypes.string.isRequired };
-
-/** /patients/:id → the dashboard, or the timeline for roles without the dashboard. */
-const PatientIndexRedirect = () => {
-  const { patientId } = useParams();
-  const { user } = useAuth();
-  return <Navigate to={getPatientPath(user?.role, patientId)} replace />;
-};
 
 const NotFound = () => (
   <EmptyState
@@ -62,7 +53,6 @@ export default function App() {
                 />
               );
             })}
-            <Route path="/patients/:patientId" element={<PatientIndexRedirect />} />
             {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => (
               <Route key={from} path={from} element={<RedirectKeepingQuery to={to} />} />
             ))}

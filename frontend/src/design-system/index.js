@@ -15,3 +15,7 @@ export { default as DataTable } from './primitives/DataTable';
 export { default as MetricTile } from './domain/MetricTile';
 export { default as ConfidenceBand } from './domain/ConfidenceBand';
 export { default as DocumentViewer } from './domain/DocumentViewer';
+export { default as AllergyStrip } from './domain/AllergyStrip';
+export { default as PatientHeader } from './domain/PatientHeader';
+export { default as ProvenanceChip } from './domain/ProvenanceChip';
+export { default as Sparkline } from './domain/Sparkline';
