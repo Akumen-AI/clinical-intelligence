@@ -15,18 +15,20 @@ const HomePage = lazy(() => import('../features/home/HomePage'));
 // Development builds only; production drops the import entirely.
 const DesignSystemPage = import.meta.env.DEV ? lazy(() => import('../design-system/DesignSystemPage')) : null;
 const VerifyPage = lazy(() => import('../features/verify/VerifyPage'));
-const UploadPage = lazy(() => import('../pages/UploadPage'));
+const DocumentsPage = lazy(() => import('../features/documents/DocumentsPage'));
 const PatientsPage = lazy(() => import('../features/patients/PatientsPage'));
 const PatientWorkspace = lazy(() => import('../features/patients/PatientWorkspace'));
 const OperationsDashboardPage = lazy(() => import('../pages/OperationsDashboardPage'));
 const NaturalLanguageReportPage = lazy(() => import('../pages/NaturalLanguageReportPage'));
 const PolicyChatbot = lazy(() => import('../components/PolicyChatbot'));
-const AdminUsersPage = lazy(() => import('../pages/AdminUsersPage'));
+const UsersPage = lazy(() => import('../features/settings/UsersPage'));
+const ProcessingPage = lazy(() => import('../features/settings/ProcessingPage'));
+const SystemPage = lazy(() => import('../features/settings/SystemPage'));
 
 export const ROUTES = [
   { path: '/home', title: 'Home', keys: null, Component: HomePage },
   { path: '/verify', title: 'Verify', keys: ['review'], Component: VerifyPage },
-  { path: '/documents', title: 'Documents', keys: ['intake'], Component: UploadPage, legacy: true },
+  { path: '/documents', title: 'Documents', keys: ['intake'], Component: DocumentsPage },
   { path: '/patients', title: 'Patients', keys: ['patients'], Component: PatientsPage },
   // One workspace per patient; the tab (timeline, documents, notes, ask) is the last segment.
   { path: '/patients/:patientId', title: 'Patient', keys: ['patients'], Component: PatientWorkspace },
@@ -34,7 +36,9 @@ export const ROUTES = [
   { path: '/insights', title: 'Dashboards', keys: ['dashboards'], Component: OperationsDashboardPage, legacy: true },
   { path: '/insights/reports', title: 'Reports', keys: ['reports'], Component: NaturalLanguageReportPage, legacy: true },
   { path: '/policies', title: 'Policies', keys: ['policyChat', 'policyUpload'], Component: PolicyChatbot, legacy: true },
-  { path: '/settings/users', title: 'Users & access', keys: ['admin'], Component: AdminUsersPage, legacy: true },
+  { path: '/settings/users', title: 'Users & access', keys: ['admin'], Component: UsersPage },
+  { path: '/settings/processing', title: 'Processing', keys: ['processingSettings'], Component: ProcessingPage },
+  { path: '/settings/system', title: 'System health', keys: ['systemHealth'], Component: SystemPage },
   // Living reference of tokens and components, for design review. Development builds only.
   ...(import.meta.env.DEV
     ? [{ path: '/_ds', title: 'Design system', keys: null, Component: DesignSystemPage }]
@@ -64,7 +68,7 @@ export const NAV = [
   { id: 'patients', label: 'Patients', icon: Users, paths: ['/patients'], match: '/patients' },
   { id: 'insights', label: 'Insights', icon: LineChart, paths: ['/insights', '/insights/reports'], match: '/insights' },
   { id: 'policies', label: 'Policies', icon: BookOpen, paths: ['/policies'] },
-  { id: 'settings', label: 'Settings', icon: Settings, paths: ['/settings/users'], match: '/settings' },
+  { id: 'settings', label: 'Settings', icon: Settings, paths: ['/settings/users', '/settings/processing', '/settings/system'], match: '/settings' },
 ];
 
 const ROUTE_BY_PATH = Object.fromEntries(ROUTES.map((r) => [r.path, r]));

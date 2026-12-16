@@ -11,6 +11,7 @@ import { getPatientPath, hasAccess } from '../../utils/rbac';
 import { formatDate, formatDateTime } from '../../utils/time';
 import { Button, Card, DataTable, EmptyState, Field, MetricTile, Notice, Select } from '../../design-system';
 import { AttentionList, HomeHeader, LoadError, QueueTiles, TileGrid } from './shared';
+import HealthTiles from './HealthTiles';
 import { formatMetric, humanizeAction, isFailed } from './homeData';
 
 const userShape = PropTypes.shape({ id: PropTypes.string, role: PropTypes.string, department_access: PropTypes.array });
@@ -75,25 +76,6 @@ export function DoctorHome({ user }) {
 }
 DoctorHome.propTypes = { user: userShape };
 
-const HealthTiles = ({ health }) => {
-  const h = health.data;
-  const queue = h?.queue;
-  const eager = queue?.data?.mode === 'eager';
-  return (
-    <>
-      <MetricTile label="Application" value={!h ? null : h.api.ok ? 'Running' : 'Not responding'} tone={h && !h.api.ok ? 'critical' : 'success'} note={h && (h.api.ok ? 'Responding normally' : 'Check the API service')} loading={health.isLoading} />
-      <MetricTile label="Database" value={!h ? null : h.database.ok ? 'Connected' : 'Unavailable'} tone={h && !h.database.ok ? 'critical' : 'success'} note={h && (h.database.ok ? 'Reads and writes working' : 'Records cannot be saved')} loading={health.isLoading} />
-      <MetricTile
-        label="Background processing"
-        value={!queue ? null : !queue.ok ? 'Unavailable' : eager ? 'In-process' : `${queue.data?.queue_length ?? 0} waiting`}
-        tone={queue && !queue.ok ? 'critical' : eager ? 'caution' : 'success'}
-        note={queue && (!queue.ok ? 'Uploads will not be processed' : eager ? 'Development mode: jobs are not durable' : 'Workers are taking jobs')}
-        loading={health.isLoading}
-      />
-    </>
-  );
-};
-HealthTiles.propTypes = { health: PropTypes.object.isRequired };
 
 /** Hospital admin: is the system healthy, is the queue moving, what needs a decision. */
 export function AdminHome({ user }) {

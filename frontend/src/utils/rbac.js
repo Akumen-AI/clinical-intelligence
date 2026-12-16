@@ -13,6 +13,10 @@ export const RBAC_MATRIX = {
   patientQA: ['doctor'],
   reports: ['doctor', 'hospital_admin', 'department_head'],
   admin: ['hospital_admin'],
+  // Verification threshold and scanner folder (backend: PUT /review/config/threshold, watched-folder).
+  processingSettings: ['hospital_admin'],
+  // Service health checks; IT keeps the system running.
+  systemHealth: ['hospital_admin', 'it'],
 };
 
 export const hasAccess = (role, routeKey) =>

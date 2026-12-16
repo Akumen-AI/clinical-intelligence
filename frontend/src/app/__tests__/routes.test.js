@@ -10,7 +10,7 @@ describe('navFor', () => {
     expect(ids('hospital_admin')).toEqual(['home', 'verify', 'documents', 'patients', 'insights', 'policies', 'settings']);
     expect(ids('department_head')).toEqual(['home', 'insights']);
     expect(ids('compliance')).toEqual(['home', 'policies']);
-    expect(ids('it')).toEqual(['home', 'policies']);
+    expect(ids('it')).toEqual(['home', 'policies', 'settings']);
   });
 
   it('links a section to the first page the role may open', () => {
@@ -19,6 +19,9 @@ describe('navFor', () => {
     expect(insights('doctor').sections).toHaveLength(1);
     expect(insights('hospital_admin').to).toBe('/insights');
     expect(insights('hospital_admin').sections.map((s) => s.label)).toEqual(['Dashboards', 'Reports']);
+    const settings = (role) => navFor(role).find((i) => i.id === 'settings');
+    expect(settings('hospital_admin').sections.map((s) => s.label)).toEqual(['Users & access', 'Processing', 'System health']);
+    expect(settings('it').to).toBe('/settings/system');
   });
 
   it('every rail link is a page the role can open', () => {

@@ -60,21 +60,14 @@ async def get_document_fields(
         
     AuthorizationService.assert_can_access_document(db, request.state.user, document_id, Operation.READ)
 
-    response = get_document_fields_response(
+    # A read never extracts. Extracting here used to overwrite a failed document's status and
+    # write fields without the pipeline whenever anyone opened it. Use POST /extract (or the
+    # pipeline) to extract; until then this returns the empty structure.
+    return get_document_fields_response(
         db, document_id,
         min_confidence=min_confidence,
         max_confidence=max_confidence,
     )
-    if not response or not response.field_records:
-        # Extract on the fly if not yet extracted
-        extract_and_persist_fields(db, doc)
-        response = get_document_fields_response(
-            db, document_id,
-            min_confidence=min_confidence,
-            max_confidence=max_confidence,
-        )
-
-    return response
 
 
 @router.post(

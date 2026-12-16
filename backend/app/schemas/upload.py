@@ -19,6 +19,10 @@ class DocumentResponse(BaseModel):
     needs_manual_review: Optional[bool] = None
     # Why processing failed / needs manual handling (None when fine).
     rejection_reason: Optional[str] = None
+    # Who the document is about (None while unlinked) and how many of its fields await a person.
+    patient_id: Optional[str] = None
+    patient_name: Optional[str] = None
+    pending_fields: Optional[int] = None
 
 class DocumentUploadItem(BaseModel):
     document_id: str

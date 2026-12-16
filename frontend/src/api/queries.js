@@ -5,8 +5,9 @@
 import { useQuery } from '@tanstack/react-query';
 import apiClient from './client';
 import {
-  fetchAllPendingReviews, fetchContextPanel, fetchDocumentPageBlob, fetchDocuments, fetchNotes, fetchPatient,
-  fetchPatientRecords, fetchPatients, fetchThresholdConfig, fetchTimeline, fetchValueSource,
+  fetchAllPendingReviews, fetchContextPanel, fetchDocumentFields, fetchDocumentPageBlob, fetchDocuments, fetchNotes, fetchPatient,
+  fetchPatientRecords, fetchPatients, fetchThresholdConfig, fetchTimeline, fetchUploadLogs, fetchUsers, fetchValueSource,
+  getWatchedFolderConfig,
 } from './index';
 
 export const queryKeys = {
@@ -34,10 +35,27 @@ export const useReviewQueue = ({ enabled = true } = {}) => useQuery({
   refetchInterval: 60_000,
 });
 
-export const useDocuments = ({ enabled = true } = {}) => useQuery({
+/**
+ * Documents the user may see. With `pollWhile(docs)`, refetches every 3 s while it returns
+ * true (e.g. while any document is still being processed), and stops when it does not.
+ */
+export const useDocuments = ({ enabled = true, pollWhile } = {}) => useQuery({
   queryKey: queryKeys.documents,
   queryFn: () => fetchDocuments(),
   enabled,
+  refetchInterval: pollWhile ? (query) => (pollWhile(query.state.data || []) ? 3000 : false) : false,
+});
+
+export const useUploadLogs = ({ enabled = true } = {}) => useQuery({
+  queryKey: ['documents', 'upload-logs'],
+  queryFn: fetchUploadLogs,
+  enabled,
+});
+
+export const useDocumentFields = (documentId) => useQuery({
+  queryKey: ['document', documentId, 'fields'],
+  queryFn: () => fetchDocumentFields(documentId),
+  enabled: Boolean(documentId),
 });
 
 export const usePatients = (search = '', { enabled = true } = {}) => useQuery({
@@ -124,4 +142,15 @@ export const useDocumentPage = (documentId) => useQuery({
   enabled: Boolean(documentId),
   staleTime: Infinity,
   retry: 1,
+});
+
+export const useUsers = (search = '', role = '') => useQuery({
+  queryKey: ['admin', 'users', search, role],
+  queryFn: () => fetchUsers({ search: search || null, role: role || null }),
+});
+
+export const useWatchedFolder = ({ enabled = true } = {}) => useQuery({
+  queryKey: ['config', 'watched-folder'],
+  queryFn: getWatchedFolderConfig,
+  enabled,
 });

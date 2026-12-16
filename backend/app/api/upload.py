@@ -309,6 +309,19 @@ async def list_documents(
     response.headers["X-Total-Count"] = str(query.count())
     docs = query.offset(skip).limit(limit).all()
 
+    # Patient names and pending review counts for this page, in two queries (not one per row).
+    from sqlalchemy import func
+    from app.models.patient import Patient
+    from app.models.pending_review import PendingReview, ReviewStatus
+    ids = [d.document_id for d in docs]
+    patient_ids = {d.patient_id for d in docs if d.patient_id}
+    names = dict(db.query(Patient.patient_id, Patient.name).filter(Patient.patient_id.in_(patient_ids)).all()) if patient_ids else {}
+    pending = dict(
+        db.query(PendingReview.document_id, func.count(PendingReview.id))
+        .filter(PendingReview.document_id.in_(ids), PendingReview.status == ReviewStatus.PENDING)
+        .group_by(PendingReview.document_id)
+        .all()
+    ) if ids else {}
     return [
         DocumentResponse(
             document_id=doc.document_id,
@@ -323,6 +336,9 @@ async def list_documents(
             classification_confidence=doc.classification_confidence,
             needs_manual_review=doc.needs_manual_review,
             rejection_reason=doc.rejection_reason,
+            patient_id=doc.patient_id,
+            patient_name=names.get(doc.patient_id),
+            pending_fields=pending.get(doc.document_id, 0),
         )
         for doc in docs
     ]

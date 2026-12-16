@@ -1,9 +1,9 @@
 import PropTypes from 'prop-types';
-import { useEffect, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { getDocumentFileUrl } from '../../api';
-import { useDocumentPage, useValueSource } from '../../api/queries';
-import { ConfidenceBand, Notice, Sheet, Spinner } from '../../design-system';
+import { useValueSource } from '../../api/queries';
+import usePageImage from '../../api/usePageImage';
+import { ConfidenceBand, DocumentPage, Notice, Sheet, Spinner } from '../../design-system';
 import { formatDate, formatDateTime } from '../../utils/time';
 import { confidenceBand, fieldMeta, summarize } from '../verify/fields';
 
@@ -14,39 +14,17 @@ const STATUS = {
   rejected: () => ({ tone: 'critical', text: 'Rejected by a reviewer. It should not appear in the record; tell an administrator.' }),
 };
 
-/** Page 1 of a document with one region outlined, scrolled into view. */
+/** Page 1 of a document with one region outlined. */
 function PageWithHighlight({ documentId, box, label }) {
-  const page = useDocumentPage(documentId);
-  const [url, setUrl] = useState(null);
-  const boxRef = useRef(null);
-  useEffect(() => {
-    if (!page.data) return undefined;
-    const u = URL.createObjectURL(page.data);
-    setUrl(u);
-    return () => URL.revokeObjectURL(u);
-  }, [page.data]);
-  useEffect(() => { boxRef.current?.scrollIntoView?.({ block: 'center' }); }, [url]);
-
-  if (page.isLoading) return <p role="status" className="flex items-center gap-2 text-label text-fg-secondary"><Spinner size={14} /> Loading the page…</p>;
-  if (page.isError || !url) {
-    const text = page.error?.response?.status === 415;
-    return <p className="text-label text-fg-secondary">{text ? 'This document is text, so there is no page image. Open the original file to read it.' : 'The page could not be shown. Open the original file instead.'}</p>;
-  }
+  const page = usePageImage(documentId);
   return (
-    // Focusable so keyboard users can scroll the page (WCAG: scrollable regions need keyboard access).
-    <div tabIndex={0} role="region" aria-label="Source page" className="max-h-[60vh] overflow-auto rounded-sm border border-border-strong bg-paper">
-      <div className="relative">
-        <img src={url} alt={`Page 1 of the source document${box ? `, ${label ? label.toLowerCase() : 'the value'} outlined` : ''}`} className="block h-auto w-full" />
-        {box && (
-          <div
-            ref={boxRef}
-            aria-hidden="true"
-            className="absolute rounded-sm border-2 border-[#0B6E6B] bg-[rgb(11_110_107/0.14)] ring-4 ring-[rgb(11_110_107/0.18)]"
-            style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
-          />
-        )}
-      </div>
-    </div>
+    <DocumentPage
+      src={page.url}
+      loading={page.isLoading}
+      error={page.message}
+      box={box}
+      alt={`Page 1 of the source document${box ? `, ${label ? label.toLowerCase() : 'the value'} outlined` : ''}`}
+    />
   );
 }
 PageWithHighlight.propTypes = { documentId: PropTypes.string.isRequired, box: PropTypes.object, label: PropTypes.string };

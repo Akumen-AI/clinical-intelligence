@@ -19,3 +19,5 @@ export { default as AllergyStrip } from './domain/AllergyStrip';
 export { default as PatientHeader } from './domain/PatientHeader';
 export { default as ProvenanceChip } from './domain/ProvenanceChip';
 export { default as Sparkline } from './domain/Sparkline';
+export { default as PipelineStepper } from './domain/PipelineStepper';
+export { default as DocumentPage } from './domain/DocumentPage';
