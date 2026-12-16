@@ -28,6 +28,14 @@ describe('summarizeQueue', () => {
     expect(s.mine).toBe(1);
   });
 
+  it('keeps each document\'s lowest confidence', () => {
+    const s = summarizeQueue([
+      item('a', 'x', '2026-12-14T11:00:00Z', { confidence_score: 0.7 }),
+      item('a', 'y', '2026-12-14T11:00:00Z', { confidence_score: 0.4 }),
+    ], 'me', NOW);
+    expect(s.documents[0].minConfidence).toBe(0.4);
+  });
+
   it('handles an empty queue', () => {
     expect(summarizeQueue([], 'me', NOW)).toMatchObject({ total: 0, needsPatient: 0, oldestWaitMs: null, mine: 0 });
   });

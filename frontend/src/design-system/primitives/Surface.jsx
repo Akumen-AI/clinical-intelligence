@@ -29,13 +29,13 @@ Card.propTypes = {
   children: PropTypes.node,
 };
 
-/** Keyboard key hint, e.g. <Kbd>Enter</Kbd>. */
-export function Kbd({ children, className }) {
+/** Keyboard key hint, e.g. <Kbd>Enter</Kbd>. `inverse` for use on a primary (accent) button. */
+export function Kbd({ children, inverse = false, className }) {
   return (
     <kbd
       className={cx(
-        'inline-flex h-5 min-w-5 items-center justify-center rounded-sm border border-b-2 border-border-strong',
-        'bg-surface px-1 font-mono text-caption text-fg-secondary',
+        'inline-flex h-5 min-w-5 items-center justify-center rounded-sm border border-b-2 px-1 font-mono text-caption',
+        inverse ? 'border-accent-fg/40 bg-transparent text-accent-fg' : 'border-border-strong bg-surface text-fg-secondary',
         className,
       )}
     >
@@ -44,7 +44,7 @@ export function Kbd({ children, className }) {
   );
 }
 
-Kbd.propTypes = { children: PropTypes.node, className: PropTypes.string };
+Kbd.propTypes = { children: PropTypes.node, inverse: PropTypes.bool, className: PropTypes.string };
 
 /** Placeholder block shown while content loads, sized like the content it stands in for. */
 export function Skeleton({ className }) {

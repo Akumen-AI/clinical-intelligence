@@ -4,7 +4,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import apiClient from './client';
-import { fetchAllPendingReviews, fetchDocuments, fetchPatients } from './index';
+import { fetchAllPendingReviews, fetchDocuments, fetchPatients, fetchThresholdConfig } from './index';
 
 export const queryKeys = {
   reviewQueue: ['review', 'pending'],
@@ -14,6 +14,7 @@ export const queryKeys = {
   departmentDashboard: (department) => ['dashboards', 'department', department],
   auditLog: (limit) => ['audit-log', limit],
   systemHealth: ['health'],
+  reviewThreshold: ['review', 'threshold'],
 };
 
 export const useReviewQueue = ({ enabled = true } = {}) => useQuery({
@@ -72,4 +73,12 @@ export const useSystemHealth = ({ enabled = true } = {}) => useQuery({
   },
   enabled,
   refetchInterval: 60_000,
+});
+
+/** The confidence at or above which values skip review (admin-configurable; default 0.8). */
+export const useReviewThreshold = ({ enabled = true } = {}) => useQuery({
+  queryKey: queryKeys.reviewThreshold,
+  queryFn: fetchThresholdConfig,
+  enabled,
+  staleTime: 10 * 60_000,
 });

@@ -13,3 +13,5 @@ export { default as ToastProvider } from './primitives/ToastProvider';
 export { useToast } from './primitives/useToast';
 export { default as DataTable } from './primitives/DataTable';
 export { default as MetricTile } from './domain/MetricTile';
+export { default as ConfidenceBand } from './domain/ConfidenceBand';
+export { default as DocumentViewer } from './domain/DocumentViewer';

@@ -143,6 +143,22 @@ export const approveAllDocumentReviews = async (documentId, minConfidence) => {
   return response.data;
 };
 
+/**
+ * Release a claim while the page is closing. A keepalive fetch survives the unload, where an
+ * axios request would be cancelled. Best effort: an unreleased claim still expires on its own.
+ */
+export const releaseDocumentReviewOnExit = (documentId) => {
+  try {
+    const csrf = document.cookie.split('; ').find((c) => c.startsWith('csrf_token='))?.slice('csrf_token='.length);
+    fetch(`${API_BASE_URL.replace(/\/$/, '')}/review/documents/${encodeURIComponent(documentId)}/claim`, {
+      method: 'DELETE',
+      keepalive: true,
+      credentials: 'include',
+      headers: csrf ? { 'X-CSRF-Token': decodeURIComponent(csrf) } : {},
+    });
+  } catch { /* the claim expires after 15 minutes anyway */ }
+};
+
 /** Release the current reviewer's claim on a document. */
 export const releaseDocumentReview = async (documentId) => {
   const response = await apiClient.delete(`/review/documents/${documentId}/claim`);
@@ -162,10 +178,12 @@ export const fetchReviewContext = async (reviewId) => {
  * @param {string} reviewId
  * @param {'approve'|'reject'} action
  * @param {string|null} correctedValue - if set, writes this value to the canonical record
+ * @param {string|null} reason - why a value was rejected; recorded in the audit log
  */
-export const submitReviewAction = async (reviewId, action, correctedValue = null) => {
+export const submitReviewAction = async (reviewId, action, correctedValue = null, reason = null) => {
   const payload = { action };
   if (correctedValue !== null) payload.corrected_value = correctedValue;
+  if (reason) payload.reason = reason;
   const response = await apiClient.patch(`/review/pending/${reviewId}`, payload);
   return response.data;
 };
@@ -242,6 +260,12 @@ export const fetchPatients = async (search = null) => {
   if (search) params.search = search;
   return fetchAllPages('/patients', params);
 };
+
+/** Register a new patient: { name, dob, sex, mrn }. Doctors and nurses get access to it. */
+export const createPatient = async (payload) => (await apiClient.post('/patients', payload)).data;
+
+/** The next free sequential MRN, to suggest when registering a patient. */
+export const fetchNextMrn = async () => (await apiClient.get('/patients/next-mrn')).data;
 
 export const fetchPatient = async (patientId) => {
   const response = await apiClient.get(`/patients/${patientId}`);

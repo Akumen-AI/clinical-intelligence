@@ -526,9 +526,10 @@ def review_pending_field(
         action_type=f"review_{payload.action}",
         target_entity=f"pending_review:{review_rec.id}",
         patient_id=doc.patient_id if doc else None,
-        rationale=f"Reviewer {payload.action}ed field '{review_rec.field_name}'",
+        rationale=f"Reviewer {payload.action}ed field '{review_rec.field_name}'"
+        + (f": {payload.reason}" if payload.reason else ""),
         outcome="success",
-        context={"field_name": review_rec.field_name, "corrected_value": payload.corrected_value}
+        context={"field_name": review_rec.field_name, "corrected_value": payload.corrected_value, "reason": payload.reason}
     )
 
     if doc and doc.patient_id:

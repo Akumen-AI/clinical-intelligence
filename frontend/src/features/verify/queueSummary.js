@@ -16,8 +16,10 @@ export const summarizeQueue = (items = [], userId = null, now = Date.now()) => {
       needsPatient: false,
       createdAt: null,
       claimedBy: null,
+      minConfidence: 1,
     };
     doc.fields += 1;
+    if (typeof item.confidence_score === 'number') doc.minConfidence = Math.min(doc.minConfidence, item.confidence_score);
     if (item.field_name === 'patient_assignment') doc.needsPatient = true;
     const created = parseServerDate(item.created_at);
     if (created && (!doc.createdAt || created < doc.createdAt)) doc.createdAt = created;

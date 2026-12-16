@@ -14,7 +14,7 @@ import { hasAccess } from '../utils/rbac';
 const HomePage = lazy(() => import('../features/home/HomePage'));
 // Development builds only; production drops the import entirely.
 const DesignSystemPage = import.meta.env.DEV ? lazy(() => import('../design-system/DesignSystemPage')) : null;
-const ReviewQueuePage = lazy(() => import('../pages/ReviewQueuePage'));
+const VerifyPage = lazy(() => import('../features/verify/VerifyPage'));
 const UploadPage = lazy(() => import('../pages/UploadPage'));
 const PatientsPage = lazy(() => import('../pages/PatientsPage'));
 const PatientDashboardPage = lazy(() => import('../pages/PatientDashboardPage'));
@@ -27,7 +27,7 @@ const AdminUsersPage = lazy(() => import('../pages/AdminUsersPage'));
 
 export const ROUTES = [
   { path: '/home', title: 'Home', keys: null, Component: HomePage },
-  { path: '/verify', title: 'Verify', keys: ['review'], Component: ReviewQueuePage, legacy: true },
+  { path: '/verify', title: 'Verify', keys: ['review'], Component: VerifyPage },
   { path: '/documents', title: 'Documents', keys: ['intake'], Component: UploadPage, legacy: true },
   { path: '/patients', title: 'Patients', keys: ['patients'], Component: PatientsPage, legacy: true },
   { path: '/patients/ask', title: 'Ask about a patient', keys: ['patientQA'], Component: PatientQAPage, legacy: true },

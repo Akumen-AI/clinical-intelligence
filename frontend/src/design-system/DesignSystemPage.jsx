@@ -1,9 +1,9 @@
 import PropTypes from 'prop-types';
 import { useState } from 'react';
-import { AlertTriangle, Check, FileText, MoreHorizontal, Octagon, Plus, Trash2 } from 'lucide-react';
+import { Check, FileText, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { useTheme } from '../app/theme/useTheme';
 import {
-  Badge, Button, Card, Checkbox, DataTable, Dialog, EmptyState, Field, IconButton, Input, Kbd,
+  Badge, Button, Card, Checkbox, ConfidenceBand, DataTable, Dialog, EmptyState, Field, IconButton, Input, Kbd,
   Menu, MetricTile, Notice, Select, Sheet, Skeleton, Spinner, Tabs, Textarea, Tooltip, useToast,
 } from './index';
 
@@ -115,9 +115,9 @@ export default function DesignSystemPage() {
 
       <Section title="Status">
         <div className="flex flex-wrap items-center gap-2">
-          <Badge tone="success" icon={<Check size={12} />}>High</Badge>
-          <Badge tone="caution" icon={<AlertTriangle size={12} />}>Check</Badge>
-          <Badge tone="critical" icon={<Octagon size={12} />}>Low</Badge>
+          <ConfidenceBand band="high" score={0.86} />
+          <ConfidenceBand band="check" score={0.62} />
+          <ConfidenceBand band="low" score={0.31} />
           <Badge outline="dashed">Extracted, unverified</Badge>
           <Badge tone="success">Verified</Badge>
           <Badge tone="info">Info</Badge>

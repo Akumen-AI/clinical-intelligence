@@ -17,7 +17,10 @@ vi.mock('../../api', () => ({
   submitReviewAction: vi.fn(),
   claimDocumentReview: vi.fn(),
   releaseDocumentReview: vi.fn(),
+  releaseDocumentReviewOnExit: vi.fn(),
   approveAllDocumentReviews: vi.fn(),
+  fetchThresholdConfig: vi.fn().mockResolvedValue({ threshold: 0.8 }),
+  getDocumentFileUrl: vi.fn(() => '/file'),
   default: { get: vi.fn(), post: vi.fn() },
 }));
 
@@ -68,7 +71,7 @@ describe('App routing', () => {
 
   it('redirects old URLs to the new ones, keeping the query', async () => {
     renderApp('/review?documentId=gone');
-    expect(await screen.findByText(/nothing waiting for review/)).toBeInTheDocument();
+    expect(await screen.findByText('Nothing in this document is waiting for review')).toBeInTheDocument();
   });
 
   it('sends a user with a temporary password to change it first', async () => {

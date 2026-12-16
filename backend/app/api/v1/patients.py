@@ -41,8 +41,13 @@ def get_next_mrn(db: Session = Depends(get_db)):
 
 
 @router.post("", response_model=PatientResponse, status_code=status.HTTP_201_CREATED)
-def create_patient(patient_in: PatientCreate, db: Session = Depends(get_db)):
-    """Create a new patient record."""
+def create_patient(patient_in: PatientCreate, http_request: Request, db: Session = Depends(get_db)):
+    """Create a new patient record.
+
+    A doctor or nurse who registers a patient (e.g. while linking an unmatched document in
+    the review queue) is given access to that record; without it they could not link the
+    document they are working on. Every creation is audited.
+    """
     if patient_in.mrn:
         existing = db.query(Patient).filter(Patient.mrn == patient_in.mrn).first()
         if existing:
@@ -66,6 +71,28 @@ def create_patient(patient_in: PatientCreate, db: Session = Depends(get_db)):
     db.add(patient)
     db.commit()
     db.refresh(patient)
+
+    actor = getattr(http_request.state, "user", None)
+    granted = False
+    if actor is not None and str(getattr(actor.role, "value", actor.role)).lower() in (UserRole.DOCTOR.value, UserRole.NURSE.value):
+        from app.models.user import User as DBUser
+        db_user = db.query(DBUser).filter(DBUser.id == actor.id).first()
+        if db_user and patient.patient_id not in (db_user.patient_access or []):
+            db_user.patient_access = sorted(set(db_user.patient_access or []) | {patient.patient_id})
+            db.commit()
+            granted = True
+    if actor is not None:
+        from app.services import audit_service
+        audit_service.write_entry(
+            db=db,
+            actor_user_id=actor.id,
+            action_type="patient_created",
+            target_entity=f"patient:{patient.patient_id}",
+            patient_id=patient.patient_id,
+            outcome="success",
+            rationale="Patient registered" + ("; creator given access to the record" if granted else ""),
+            context={"mrn": patient.mrn, "creator_access_granted": granted},
+        )
     return patient
 
 
