@@ -1,3 +1,5 @@
+/* LEGACY stylesheet for pre-redesign pages; deleted at cutover. */
+@config "../tailwind.legacy.config.js";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

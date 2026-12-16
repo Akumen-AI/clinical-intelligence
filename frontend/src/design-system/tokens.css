@@ -1,0 +1,57 @@
+/*
+ * Design tokens as RGB channels, so Tailwind opacity modifiers work (bg-accent/10).
+ * Every text/background pair meets WCAG AA 4.5:1 in both themes; run
+ * `npm run check:contrast` after changing a value.
+ */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --canvas: 246 247 249;
+  --surface: 255 255 255;
+  --surface-sunken: 238 241 244;
+  --border: 225 229 234;
+  --border-strong: 198 205 213;
+  --fg: 16 24 32;
+  --fg-secondary: 70 82 97;
+  --fg-tertiary: 95 107 122;
+  --accent: 11 110 107;
+  --accent-hover: 9 89 87;
+  --accent-subtle: 227 241 240;
+  --on-accent: 255 255 255;
+  --critical: 180 35 24;
+  --critical-subtle: 254 241 240;
+  --caution: 161 92 7;
+  --caution-subtle: 255 247 230;
+  --success: 6 118 71;
+  --success-subtle: 234 248 240;
+  --info: 29 91 214;
+  --info-subtle: 238 244 255;
+  --paper: 251 251 248;
+  --ink: 31 36 43;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: 14 17 22;
+  --surface: 21 26 33;
+  --surface-sunken: 11 14 18;
+  --border: 38 45 55;
+  --border-strong: 56 65 77;
+  --fg: 231 234 238;
+  --fg-secondary: 170 179 190;
+  --fg-tertiary: 139 149 162;
+  --accent: 61 181 172;
+  --accent-hover: 94 200 192;
+  --accent-subtle: 18 48 46;
+  --on-accent: 14 17 22;
+  --critical: 249 112 102;
+  --critical-subtle: 42 20 20;
+  --caution: 253 176 34;
+  --caution-subtle: 42 32 16;
+  --success: 71 205 137;
+  --success-subtle: 15 36 25;
+  --info: 132 173 255;
+  --info-subtle: 18 28 51;
+  --paper: 251 251 248;
+  --ink: 31 36 43;
+}

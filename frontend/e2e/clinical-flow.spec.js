@@ -29,7 +29,7 @@ test('admin onboarding, intake, review and user administration', async ({ page }
   // 2. Upload a scanned image on the intake page and wait for the worker to finish it.
   // Unique name per run so the assertions can only match this upload.
   const scanName = `e2e-scan-${Date.now()}.png`;
-  await page.goto('/intake');
+  await page.goto('/documents');
   await page.locator('input[type="file"]').setInputFiles({ name: scanName, mimeType: 'image/png', buffer: fs.readFileSync(SCAN) });
   await page.getByRole('button', { name: /Validate & Upload 1 File/ }).click();
   const row = page.getByRole('row', { name: new RegExp(scanName.replace('.', '\\.')) });
@@ -38,11 +38,11 @@ test('admin onboarding, intake, review and user administration', async ({ page }
   await expect(row).not.toContainText('Failed');
 
   // 3. The unlinked scan is waiting in the review queue.
-  await page.goto('/review');
+  await page.goto('/verify');
   await expect(page.getByText(scanName)).toBeVisible();
 
   // 4. Create a nurse: the temporary password is shown once.
-  await page.goto('/admin/users');
+  await page.goto('/settings/users');
   await page.getByLabel('New user email').fill(`e2e.nurse.${Date.now()}@example.com`);
   await page.getByRole('button', { name: /create user/i }).click();
   await expect(page.getByTestId('temp-password')).toHaveText(/.{12,}/);

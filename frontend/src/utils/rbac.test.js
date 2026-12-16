@@ -1,29 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { RBAC_MATRIX, getHomePath, getPatientPath, hasAccess } from './rbac';
+import { getHomePath, getPatientPath, hasAccess } from './rbac';
 
 const ROLES = ['nurse', 'doctor', 'hospital_admin', 'department_head', 'compliance', 'it'];
-const ROUTE_KEY_FOR_PATH = {
-  '/intake': ['intake'],
-  '/operations-dashboard': ['dashboards'],
-  '/policy-assistant': ['policyChat', 'policyUpload'],
-};
 
 describe('getHomePath', () => {
-  it.each(ROLES)('gives %s a home page that role may open (no redirect loop)', (role) => {
-    const home = getHomePath(role);
-    expect(home).toBeTruthy();
-    expect(ROUTE_KEY_FOR_PATH[home].some((key) => RBAC_MATRIX[key].includes(role))).toBe(true);
-  });
-
-  it('lands each role where its work is', () => {
-    expect(getHomePath('nurse')).toBe('/intake');
-    expect(getHomePath('department_head')).toBe('/operations-dashboard');
-    expect(getHomePath('compliance')).toBe('/policy-assistant');
-    expect(getHomePath('it')).toBe('/policy-assistant');
+  it.each(ROLES)('lands %s on Home, which every role may open (no redirect loop)', (role) => {
+    expect(getHomePath(role)).toBe('/home');
   });
 
   it('is case-insensitive and safe for unknown roles', () => {
-    expect(getHomePath('NURSE')).toBe('/intake');
+    expect(getHomePath('NURSE')).toBe('/home');
     expect(getHomePath('visitor')).toBeNull();
     expect(getHomePath(undefined)).toBeNull();
   });

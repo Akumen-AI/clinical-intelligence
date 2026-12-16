@@ -1,0 +1,48 @@
+import { describe, it, expect } from 'vitest';
+import { LEGACY_REDIRECTS, ROUTES, canOpenPath, navFor, navItemForPath } from '../routes';
+
+const ids = (role) => navFor(role).map((i) => i.id);
+
+describe('navFor', () => {
+  it('shows each role only the sections it can open', () => {
+    expect(ids('nurse')).toEqual(['home', 'verify', 'documents', 'patients', 'policies']);
+    expect(ids('doctor')).toEqual(['home', 'verify', 'documents', 'patients', 'insights', 'policies']);
+    expect(ids('hospital_admin')).toEqual(['home', 'verify', 'documents', 'patients', 'insights', 'policies', 'settings']);
+    expect(ids('department_head')).toEqual(['home', 'insights']);
+    expect(ids('compliance')).toEqual(['home', 'policies']);
+    expect(ids('it')).toEqual(['home', 'policies']);
+  });
+
+  it('links a section to the first page the role may open', () => {
+    const insights = (role) => navFor(role).find((i) => i.id === 'insights');
+    expect(insights('doctor').to).toBe('/insights/reports');
+    expect(insights('doctor').sections).toHaveLength(1);
+    expect(insights('hospital_admin').to).toBe('/insights');
+    expect(insights('hospital_admin').sections.map((s) => s.label)).toEqual(['Dashboards', 'Reports']);
+  });
+
+  it('every rail link is a page the role can open', () => {
+    for (const role of ['nurse', 'doctor', 'hospital_admin', 'department_head', 'compliance', 'it']) {
+      for (const item of navFor(role)) {
+        for (const s of item.sections) expect(canOpenPath(role, s.to)).toBe(true);
+      }
+    }
+  });
+});
+
+describe('navItemForPath', () => {
+  it('keeps the parent section active on its sub-pages', () => {
+    const items = navFor('hospital_admin');
+    expect(navItemForPath(items, '/patients/p1/timeline').id).toBe('patients');
+    expect(navItemForPath(items, '/insights/reports').id).toBe('insights');
+    expect(navItemForPath(items, '/home').id).toBe('home');
+    expect(navItemForPath(items, '/nowhere')).toBeUndefined();
+  });
+});
+
+describe('LEGACY_REDIRECTS', () => {
+  it('only point at real routes', () => {
+    const paths = new Set(ROUTES.map((r) => r.path));
+    for (const to of Object.values(LEGACY_REDIRECTS)) expect(paths.has(to)).toBe(true);
+  });
+});

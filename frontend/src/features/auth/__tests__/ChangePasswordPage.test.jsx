@@ -2,10 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import ChangePasswordPage from '../ChangePasswordPage';
-import { AuthContext } from '../../contexts/useAuth';
-import * as api from '../../api';
+import { AuthContext } from '../../../contexts/useAuth';
+import * as api from '../../../api';
 
-vi.mock('../../api', () => ({ changePassword: vi.fn() }));
+vi.mock('../../../api', () => ({ changePassword: vi.fn() }));
 
 const renderPage = (user = { must_change_password: true }) => {
   const ctx = { user, refreshUser: vi.fn().mockResolvedValue(), logout: vi.fn() };

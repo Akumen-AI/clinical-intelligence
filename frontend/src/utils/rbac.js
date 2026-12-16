@@ -19,17 +19,22 @@ export const RBAC_MATRIX = {
 export const hasAccess = (role, routeKey) =>
   Boolean(role && RBAC_MATRIX[routeKey]?.includes(String(role).toLowerCase()));
 
-// Each role's landing page: the first of these the role may open. Every role has one,
-// so an unauthorized redirect never bounces back to a page it cannot open.
-const HOME_ROUTES = [
-  ['intake', '/intake'],
-  ['dashboards', '/operations-dashboard'],
-  ['policyChat', '/policy-assistant'],
-  ['policyUpload', '/policy-assistant'],
-];
+export const ROLES = ['nurse', 'doctor', 'hospital_admin', 'department_head', 'compliance', 'it'];
 
-export const getHomePath = (role) =>
-  HOME_ROUTES.find(([key]) => hasAccess(role, key))?.[1] ?? null;
+export const ROLE_LABELS = {
+  nurse: 'Nurse',
+  doctor: 'Doctor',
+  hospital_admin: 'Hospital admin',
+  department_head: 'Department head',
+  compliance: 'Compliance',
+  it: 'IT',
+};
+
+export const isKnownRole = (role) => ROLES.includes(String(role || '').toLowerCase());
+
+// Every role lands on Home ("My work"), which every signed-in role may open, so an
+// unauthorized page can always send the user somewhere that works.
+export const getHomePath = (role) => (isKnownRole(role) ? '/home' : null);
 
 // Where a patient link should go: the dashboard for roles that have it, else the timeline.
 export const getPatientPath = (role, patientId) =>
