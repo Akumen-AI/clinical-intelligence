@@ -2,10 +2,9 @@ import PropTypes from 'prop-types';
 import { Suspense, lazy } from 'react';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Button, EmptyState } from '../design-system';
-import { LEGACY_REDIRECTS, ROUTES } from './routes';
+import { OLD_URL_REDIRECTS, ROUTES } from './routes';
 import RequireAccess from './RequireAccess';
 import Shell from './Shell';
-import LegacyFrame from './LegacyFrame';
 import ErrorBoundary from './ErrorBoundary';
 import PageLoading from './PageLoading';
 import SessionGuard from './SessionGuard';
@@ -47,13 +46,13 @@ export default function App() {
                   path={route.path}
                   element={(
                     <RequireAccess route={route}>
-                      {route.legacy ? <LegacyFrame><Page /></LegacyFrame> : <Page />}
+                      <Page />
                     </RequireAccess>
                   )}
                 />
               );
             })}
-            {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => (
+            {Object.entries(OLD_URL_REDIRECTS).map(([from, to]) => (
               <Route key={from} path={from} element={<RedirectKeepingQuery to={to} />} />
             ))}
             <Route path="*" element={<NotFound />} />

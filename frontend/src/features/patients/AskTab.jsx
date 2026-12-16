@@ -71,7 +71,7 @@ export default function AskTab({ patientId, patientName, onSource }) {
             {m.role === 'assistant' && (
               <div className={cx('flex w-full flex-col gap-3 rounded-lg border p-4', m.citations.length ? 'border-border bg-surface' : 'border-dashed border-border-strong bg-canvas')}>
                 {!m.citations.length && (
-                  <p className="flex items-center gap-2 text-label font-semibold text-fg-secondary"><SearchX size={14} aria-hidden="true" /> No source found in this patient&apos;s documents</p>
+                  <p className="flex items-center gap-2 text-label font-semibold text-fg-secondary"><SearchX size={14} aria-hidden="true" /> Not backed by this patient&apos;s documents</p>
                 )}
                 <div className="flex flex-col gap-2 text-body-lg [&_li]:ml-5 [&_ol]:list-decimal [&_ul]:list-disc">
                   <ReactMarkdown>{m.text}</ReactMarkdown>

@@ -15,7 +15,6 @@
   body {
     @apply bg-canvas font-sans text-body text-fg antialiased;
     font-variant-numeric: tabular-nums;
-    background-image: none;
   }
 
   :focus-visible {

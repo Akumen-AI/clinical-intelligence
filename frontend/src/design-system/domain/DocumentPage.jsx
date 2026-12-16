@@ -21,7 +21,7 @@ export default function DocumentPage({ src, alt, box, loading = false, error = n
           <div
             ref={boxRef}
             aria-hidden="true"
-            className="absolute rounded-sm border-2 border-[#0B6E6B] bg-[rgb(11_110_107/0.14)] ring-4 ring-[rgb(11_110_107/0.18)]"
+            className="absolute rounded-sm border-2 border-mark-focus bg-mark-focus/[0.14] ring-4 ring-mark-focus/[0.18]"
             style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.width * 100}%`, height: `${box.height * 100}%` }}
           />
         )}

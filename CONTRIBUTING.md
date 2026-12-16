@@ -8,7 +8,7 @@ See the README quick start. You need Python 3.13 and Node 20 or later. Docker is
 
 ```bash
 cd backend && python -m pytest -q
-cd frontend && npm run lint && npm test && npm run build
+cd frontend && npm run lint && npm run check:contrast && npm test && npm run build
 ```
 
 * **Backend tests are hermetic.** `tests/conftest.py` sets these before importing the app:

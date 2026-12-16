@@ -35,6 +35,13 @@ export default {
       // Scanned documents stay paper-coloured in both themes.
       paper: token('paper'),
       ink: token('ink'),
+      mark: {
+        check: token('mark-check'),
+        'check-fill': token('mark-check-fill'),
+        focus: token('mark-focus'),
+        ok: token('mark-ok'),
+        reject: token('mark-reject'),
+      },
     },
     borderColor: ({ theme }) => ({ ...theme('colors'), DEFAULT: token('border') }),
     fontFamily: {

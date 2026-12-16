@@ -36,17 +36,19 @@ const PAIRS = [
   ['info', 'info-subtle'], ['info', 'surface'],
   ['ink', 'paper'],
 ];
+// Non-text marks (boxes drawn on a scanned page, focus rings) need 3:1 (WCAG 1.4.11).
+const MARKS = ['mark-check', 'mark-focus', 'mark-ok', 'mark-reject'].map((m) => [m, 'paper', 3]);
 
 let failed = 0;
 for (const [theme, vars] of Object.entries(themes)) {
-  for (const [fg, bg] of PAIRS) {
+  for (const [fg, bg, min = 4.5] of [...PAIRS, ...MARKS]) {
     const r = ratio(vars[fg], vars[bg]);
-    const ok = r >= 4.5;
+    const ok = r >= min;
     if (!ok) failed += 1;
-    console.log(`${ok ? 'ok  ' : 'FAIL'} ${theme.padEnd(5)} ${fg.padEnd(14)} on ${bg.padEnd(16)} ${r.toFixed(2)}:1`);
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${theme.padEnd(5)} ${fg.padEnd(14)} on ${bg.padEnd(16)} ${r.toFixed(2)}:1 (needs ${min}:1)`);
   }
 }
 if (failed) {
-  console.error(`\n${failed} pair(s) below 4.5:1`);
+  console.error(`\n${failed} pair(s) below their minimum`);
   process.exit(1);
 }

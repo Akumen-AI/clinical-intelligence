@@ -29,6 +29,7 @@ export default function QueuePanel({
   if (collapsed) {
     return (
       <aside aria-label="Verification queue (hidden)" className="flex w-12 shrink-0 flex-col items-center gap-2 border-r border-border bg-surface py-3">
+        <h1 className="sr-only">Verify</h1>
         <IconButton label="Show the queue" icon={<PanelLeftOpen size={16} />} onClick={onToggle} aria-expanded={false} />
         {summary && <span className="text-caption font-semibold text-fg-secondary" aria-label={`${summary.total} documents in the queue`}>{summary.total}</span>}
       </aside>
@@ -57,7 +58,7 @@ export default function QueuePanel({
               )}
             >
               {label}
-              <span className="tabular-nums opacity-80">{counts[id]}</span>
+              <span className="tabular-nums font-normal">{counts[id]}</span>
             </button>
           ))}
         </div>

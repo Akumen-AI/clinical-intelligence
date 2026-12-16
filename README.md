@@ -93,7 +93,7 @@ For demo data, `python scripts/seed_all_demo_data.py` seeds synthetic patients, 
 
 ```bash
 cd backend && python -m pytest -q          # 470+ tests, hermetic: temp DB/storage, no network
-cd frontend && npm run lint && npm test && npm run build
+cd frontend && npm run lint && npm run check:contrast && npm test && npm run build
 scripts/smoke_test.sh && scripts/e2e.sh    # against a running compose stack
 ```
 

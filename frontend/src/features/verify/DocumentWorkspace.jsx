@@ -33,6 +33,10 @@ export default function DocumentWorkspace({ documentId, queueItems, isNurse, thr
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const listRef = useRef(null);
+  // Opening a document moves focus to its title: screen readers announce it, and the next Tab
+  // goes to the patient step or the fields instead of back through the queue.
+  const headingRef = useRef(null);
+  useEffect(() => { headingRef.current?.focus({ preventScroll: true }); }, []);
 
   // Keep the fields seen when the document opened: decided items leave the server queue,
   // but stay on screen with their decision.
@@ -98,7 +102,9 @@ export default function DocumentWorkspace({ documentId, queueItems, isNurse, thr
 
   const { boxes, imageUrl, imageLoading, imageError } = useDocumentPage(documentId, items);
 
-  const focusList = () => requestAnimationFrame(() => listRef.current?.focus());
+  const summaryRef = useRef(null);
+  // After a decision, keep the keyboard in the field list; with no fields left to show, go to the summary.
+  const focusList = () => requestAnimationFrame(() => (listRef.current || summaryRef.current)?.focus());
   const select = useCallback((id) => {
     setSelectedId(id);
     setMode('view');
@@ -241,7 +247,7 @@ export default function DocumentWorkspace({ documentId, queueItems, isNurse, thr
 
       <section aria-label="Verification" className="flex w-[440px] shrink-0 flex-col border-l border-border bg-surface">
         <header className="flex flex-col gap-2 border-b border-border p-4">
-          <h2 className="truncate text-title font-semibold" title={filename}>{filename}</h2>
+          <h2 ref={headingRef} tabIndex={-1} className="truncate text-title font-semibold focus:outline-none" title={filename}>{filename}</h2>
           <p className="text-label text-fg-secondary">
             {createdAt ? `Waiting ${formatDuration(Date.now() - createdAt.getTime())}` : ''}
             {claim === 'claimed' && ' · Reserved for you while it is open'}
@@ -254,7 +260,7 @@ export default function DocumentWorkspace({ documentId, queueItems, isNurse, thr
               </li>
               <li aria-hidden="true" className="h-px flex-1 bg-border-strong" />
               <li className={cx('flex items-center gap-1.5', patientResolved ? 'font-semibold text-fg' : 'text-fg-tertiary')}>
-                {!patientResolved && <Lock size={12} aria-hidden="true" />}2 Fields · {decidedCount} of {fieldItems.length}
+                {!patientResolved && <Lock size={12} aria-hidden="true" />}2 Fields · {fieldItems.length ? `${decidedCount} of ${fieldItems.length}` : 'none to check'}
               </li>
             </ol>
           )}
@@ -295,12 +301,18 @@ export default function DocumentWorkspace({ documentId, queueItems, isNurse, thr
           )}
 
           {allDecided && (
-            <div className="m-4 flex flex-col gap-3 rounded-lg border border-success/40 bg-success-subtle p-4">
-              <p className="flex items-center gap-2 font-semibold text-success"><CheckCircle2 size={16} aria-hidden="true" /> Every field has a decision</p>
-              <p className="text-body text-fg">
-                {counts.confirmed} confirmed · {counts.corrected} corrected · {counts.rejected} rejected
-                {!allSaved && ' · saving…'}
+            <div ref={summaryRef} tabIndex={-1} className="m-4 flex flex-col gap-3 rounded-lg border border-success/40 bg-success-subtle p-4 focus:outline-none">
+              <p className="flex items-center gap-2 font-semibold text-success">
+                <CheckCircle2 size={16} aria-hidden="true" />
+                {fieldItems.length ? 'Every field has a decision' : 'Patient confirmed. Nothing else in this document needs checking.'}
               </p>
+              {(fieldItems.length > 0 || !allSaved) && (
+                <p className="text-body text-fg">
+                  {fieldItems.length > 0 && `${counts.confirmed} confirmed · ${counts.corrected} corrected · ${counts.rejected} rejected`}
+                  {fieldItems.length > 0 && !allSaved && ' · '}
+                  {!allSaved && 'Saved after a few seconds; until then you can undo.'}
+                </p>
+              )}
               {nextDocumentId ? (
                 <Button as={Link} to={`/verify?documentId=${encodeURIComponent(nextDocumentId)}`} variant="primary" trailing={<ChevronRight size={16} />} className="self-start">
                   Next document
@@ -311,7 +323,7 @@ export default function DocumentWorkspace({ documentId, queueItems, isNurse, thr
             </div>
           )}
 
-          {!reserving && (patientResolved || readOnly) && mode !== 'edit' && (
+          {!reserving && (patientResolved || readOnly) && mode !== 'edit' && fieldItems.length > 0 && (
             <FieldList
               ref={listRef}
               items={fieldItems}

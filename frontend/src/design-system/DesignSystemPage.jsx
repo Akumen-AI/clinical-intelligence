@@ -13,6 +13,7 @@ const COLORS = [
   ['accent', 'Accent (actions, focus)'], ['accent-subtle', 'Accent subtle'], ['critical', 'Critical'], ['critical-subtle', 'Critical subtle'],
   ['caution', 'Caution'], ['caution-subtle', 'Caution subtle'], ['success', 'Success'], ['success-subtle', 'Success subtle'],
   ['info', 'Info'], ['info-subtle', 'Info subtle'], ['paper', 'Paper (documents)'], ['ink', 'Ink (documents)'],
+  ['mark-check', 'Mark: to check'], ['mark-focus', 'Mark: selected'], ['mark-ok', 'Mark: confirmed'], ['mark-reject', 'Mark: rejected'],
 ];
 
 const TYPE = [

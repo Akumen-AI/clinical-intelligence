@@ -10,10 +10,10 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 // How each field's box looks on the page. Paper stays light in both themes, so these use
 // fixed colours that read on paper, paired with a distinct line style per state.
 const BOX = {
-  pending: 'border-2 border-dashed border-[#A15C07] bg-[rgb(253_176_34/0.12)]',
-  selected: 'border-2 border-solid border-[#0B6E6B] bg-[rgb(11_110_107/0.14)] ring-4 ring-[rgb(11_110_107/0.18)]',
-  confirmed: 'border-2 border-solid border-[#067647] bg-[rgb(6_118_71/0.08)]',
-  rejected: 'border-2 border-solid border-[#B42318] bg-[repeating-linear-gradient(135deg,rgb(180_35_24/0.10)_0_6px,transparent_6px_12px)]',
+  pending: 'border-2 border-dashed border-mark-check bg-mark-check-fill/[0.12]',
+  selected: 'border-2 border-solid border-mark-focus bg-mark-focus/[0.14] ring-4 ring-mark-focus/[0.18]',
+  confirmed: 'border-2 border-solid border-mark-ok bg-mark-ok/[0.08]',
+  rejected: 'border-2 border-solid border-mark-reject bg-[repeating-linear-gradient(135deg,rgb(var(--mark-reject)/0.10)_0_6px,transparent_6px_12px)]',
 };
 
 const STATE_WORDS = { pending: 'to check', selected: 'selected', confirmed: 'confirmed', rejected: 'rejected' };
@@ -104,9 +104,9 @@ export default function DocumentViewer({
         )}
       </div>
       <p className="flex h-8 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-border bg-surface px-3 text-caption text-fg-tertiary">
-        <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="inline-block h-3 w-4 rounded-sm border-2 border-dashed border-[#A15C07]" /> To check</span>
-        <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="inline-block h-3 w-4 rounded-sm border-2 border-[#067647]" /> Confirmed</span>
-        <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="inline-block h-3 w-4 rounded-sm border-2 border-[#B42318]" /> Rejected</span>
+        <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="inline-block h-3 w-4 rounded-sm border-2 border-dashed border-mark-check" /> To check</span>
+        <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="inline-block h-3 w-4 rounded-sm border-2 border-mark-ok" /> Confirmed</span>
+        <span className="inline-flex items-center gap-1"><span aria-hidden="true" className="inline-block h-3 w-4 rounded-sm border-2 border-mark-reject" /> Rejected</span>
         <span className="ml-auto hidden items-center gap-1 2xl:inline-flex">Move between fields <Kbd>J</Kbd><Kbd>K</Kbd></span>
       </p>
     </section>

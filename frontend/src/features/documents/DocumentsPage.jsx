@@ -83,7 +83,7 @@ export default function DocumentsPage() {
                     filter === id ? 'border-accent bg-accent-subtle font-semibold text-accent' : 'border-border-strong text-fg-secondary hover:text-fg',
                   )}
                 >
-                  {label} <span className="tabular-nums opacity-80">{counts[id]}</span>
+                  {label} <span className="tabular-nums font-normal">{counts[id]}</span>
                 </button>
               ))}
             </div>

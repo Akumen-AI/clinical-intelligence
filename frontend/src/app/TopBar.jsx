@@ -54,10 +54,11 @@ export default function TopBar({ title, user, onOpenSearch, onSignOut }) {
         trigger={(
           <button
             type="button"
-            aria-label={`Account: ${user?.email || ''}, ${ROLE_LABELS[user?.role] || ''}`}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-sunken text-caption font-semibold text-fg-secondary hover:text-fg"
           >
-            {initials(user?.email)}
+            {/* Initials are decoration; the name is the account itself (WCAG 2.5.3: no aria-label that hides visible text). */}
+            <span aria-hidden="true">{initials(user?.email)}</span>
+            <span className="sr-only">{`Account: ${user?.email || ''}, ${ROLE_LABELS[user?.role] || ''}`}</span>
           </button>
         )}
         items={[

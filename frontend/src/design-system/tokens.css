@@ -28,6 +28,13 @@
   --info-subtle: 238 244 255;
   --paper: 251 251 248;
   --ink: 31 36 43;
+  /* Marks drawn on a scanned page. The page stays paper-coloured in both themes, so these use
+     the light-theme status colours in both. */
+  --mark-check: 161 92 7;
+  --mark-check-fill: 253 176 34;
+  --mark-focus: 11 110 107;
+  --mark-ok: 6 118 71;
+  --mark-reject: 180 35 24;
   /* Data series (never the action accent). Validated with the dataviz palette script on both surfaces. */
   --chart-1: 37 125 224;
 }
@@ -56,5 +63,12 @@
   --info-subtle: 18 28 51;
   --paper: 251 251 248;
   --ink: 31 36 43;
+  /* Marks drawn on a scanned page. The page stays paper-coloured in both themes, so these use
+     the light-theme status colours in both. */
+  --mark-check: 161 92 7;
+  --mark-check-fill: 253 176 34;
+  --mark-focus: 11 110 107;
+  --mark-ok: 6 118 71;
+  --mark-reject: 180 35 24;
   --chart-1: 51 140 237;
 }

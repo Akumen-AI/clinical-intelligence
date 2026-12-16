@@ -57,8 +57,8 @@ export const ROUTES = [
     : []),
 ];
 
-// Pre-redesign URLs (bookmarks, links inside legacy pages) → new paths. Query strings are kept.
-export const LEGACY_REDIRECTS = {
+// URLs from before the redesign (bookmarks, shared links) → their new paths. Query strings are kept.
+export const OLD_URL_REDIRECTS = {
   '/intake': '/documents',
   '/review': '/verify',
   '/operations-dashboard': '/insights',

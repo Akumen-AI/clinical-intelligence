@@ -155,7 +155,7 @@ describe('PatientWorkspace', () => {
 
     fireEvent.change(screen.getByLabelText('Ask about this patient'), { target: { value: 'Foot exam this year?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
-    expect(await screen.findByText(/No source found in this patient/)).toBeInTheDocument();
+    expect(await screen.findByText(/Not backed by this patient/)).toBeInTheDocument();
     expect(api.askPatientQuestion).toHaveBeenLastCalledWith('p1', 'Foot exam this year?', 'c1');
   });
 

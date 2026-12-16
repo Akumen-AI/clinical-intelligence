@@ -7,8 +7,6 @@ import ThemeProvider from './app/theme/ThemeProvider';
 import { AuthProvider } from './contexts/AuthContext';
 import { createQueryClient } from './api/queryClient';
 import { ToastProvider, TooltipProvider } from './design-system';
-// LEGACY first, design system second: on a shared class name the new rules win.
-import './index.css';
 import './design-system/styles.css';
 
 // "/" in dev and the nginx image, "/ui" when FastAPI serves the build.

@@ -19,7 +19,7 @@ export default function VerifyPage() {
   const documentId = params.get('documentId');
   const [filter, setFilter] = useState('all');
   const [now, setNow] = useState(() => Date.now());
-  // The page needs room to be readable: on narrower screens the queue starts hidden.
+  // An open document needs room to be readable: on narrower screens the queue starts hidden.
   const [queueOpen, setQueueOpen] = useState(() => {
     try {
       const saved = localStorage.getItem('ci.verify.queue');
@@ -64,8 +64,9 @@ export default function VerifyPage() {
         filter={filter}
         onFilter={setFilter}
         now={now}
-        collapsed={!queueOpen}
-        onToggle={toggleQueue}
+        // Only a document needs the room: with none open, the queue is the page and always shows.
+        collapsed={Boolean(isOpen) && !queueOpen}
+        onToggle={isOpen ? toggleQueue : undefined}
       />
       {isOpen ? (
         <DocumentWorkspace

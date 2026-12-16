@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { LEGACY_REDIRECTS, ROUTES, canOpenPath, navFor, navItemForPath } from '../routes';
+import { OLD_URL_REDIRECTS, ROUTES, canOpenPath, navFor, navItemForPath } from '../routes';
 
 const ids = (role) => navFor(role).map((i) => i.id);
 
@@ -49,9 +49,9 @@ describe('navItemForPath', () => {
   });
 });
 
-describe('LEGACY_REDIRECTS', () => {
+describe('OLD_URL_REDIRECTS', () => {
   it('only point at real routes', () => {
     const paths = new Set(ROUTES.map((r) => r.path));
-    for (const to of Object.values(LEGACY_REDIRECTS)) expect(paths.has(to)).toBe(true);
+    for (const to of Object.values(OLD_URL_REDIRECTS)) expect(paths.has(to)).toBe(true);
   });
 });

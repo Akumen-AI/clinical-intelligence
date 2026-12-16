@@ -137,6 +137,18 @@ describe('VerifyPage', () => {
     expect(screen.getAllByText('Linked to Daniel Reyes').length).toBeGreaterThan(0);
   });
 
+  it('a document that only needed a patient says so, with no empty field list', async () => {
+    const patient = item('p', 'patient_assignment', JSON.stringify({ name: 'Daniel Reyes', dob: '1958-04-12' }), 0.3);
+    api.fetchPatients.mockResolvedValue([{ patient_id: 'pid-1', name: 'Daniel Reyes', dob: '1958-04-12', mrn: 'MRN-2006' }]);
+    renderVerify({ items: [patient] });
+    fireEvent.click(await screen.findByRole('radio'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Link to Daniel Reyes' }));
+    expect(await screen.findByText('Patient confirmed. Nothing else in this document needs checking.')).toBeInTheDocument();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.getByText(/none to check/)).toBeInTheDocument();
+    expect(screen.getByText(/until then you can undo/)).toBeInTheDocument();
+  });
+
   it('bulk confirm lists the fields and needs an attestation', async () => {
     renderVerify({ items: [MEDS, VITALS, LABS] });
     await list();
@@ -192,6 +204,17 @@ describe('VerifyPage', () => {
     await screen.findByRole('button', { name: 'Confirm Enter' });
     window.dispatchEvent(new Event('pagehide'));
     expect(api.releaseDocumentReviewOnExit).toHaveBeenCalledWith('d1');
+  });
+
+  it('always shows the queue when no document is open, even if it was hidden before', async () => {
+    localStorage.setItem('ci.verify.queue', 'hidden');
+    try {
+      renderVerify({ items: [MEDS], url: '/verify' });
+      expect(await screen.findByRole('complementary', { name: 'Verification queue' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Hide the queue' })).not.toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('ci.verify.queue');
+    }
   });
 
   it('explains a document with nothing waiting', async () => {

@@ -32,7 +32,7 @@ function ToastItem({ toast, onDismiss }) {
       {Icon && <Icon size={16} className={cx('mt-0.5 shrink-0', toast.tone === 'critical' ? 'text-critical-subtle' : 'text-success-subtle')} aria-hidden="true" />}
       <div className="flex min-w-0 flex-1 flex-col">
         <p className="font-medium">{toast.title}</p>
-        {toast.description && <p className="text-label opacity-80">{toast.description}</p>}
+        {toast.description && <p className="text-label">{toast.description}</p>}
       </div>
       {toast.action && (
         <button
