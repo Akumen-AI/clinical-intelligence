@@ -12,7 +12,7 @@ from pathlib import Path
 from dataclasses import dataclass
 
 from app.database import Base, SessionLocal, engine
-from app.providers.rag import get_embedding_provider, get_vector_store, RetrievalScope, RAGChunk
+from app.providers.rag import get_policy_embedding_provider, get_vector_store, RetrievalScope, RAGChunk
 
 
 DEFAULT_POLICY_DOCUMENTS_DIR = (
@@ -24,8 +24,9 @@ _FENCE_RE = re.compile(r"^\s*(```|~~~)")
 # A section is split into parts above this size, at paragraph breaks, so one passage
 # answers one question instead of a whole chapter.
 MAX_SECTION_CHARS = 1600
-# Bumped when the way policies are split changes; older chunks are reported as out of date.
-POLICY_INDEX_VERSION = 2
+# Bumped when the way policies are split or embedded changes; older chunks are reported
+# as out of date. 3: content-word embeddings (case, punctuation and stop words ignored).
+POLICY_INDEX_VERSION = 3
 TARGET_PART_CHARS = 1200
 
 
@@ -149,7 +150,7 @@ def ingest_policy_documents(
     count = 0
     
     vector_store = get_vector_store()
-    embedder = get_embedding_provider()
+    embedder = get_policy_embedding_provider()
     
     try:
         # Full rebuild: the policy scope is replaced atomically at the end.

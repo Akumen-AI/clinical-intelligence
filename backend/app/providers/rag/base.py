@@ -27,6 +27,10 @@ class LLMProvider(ABC):
 
 
 class EmbeddingProvider(ABC):
+    # Cosine similarity below which a passage is not treated as relevant. 0 keeps every
+    # result; each provider sets its own, as scores are not comparable across models.
+    min_similarity: float = 0.0
+
     @abstractmethod
     def embed(self, text: str) -> List[float]:
         """

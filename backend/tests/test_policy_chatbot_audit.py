@@ -2,6 +2,7 @@ import pytest
 import uuid
 from pathlib import Path
 from fastapi.testclient import TestClient
+from app.services.policy_rag_service import PolicyAnswer
 from unittest.mock import patch, MagicMock
 
 from app.main import app
@@ -52,8 +53,8 @@ def test_policy_chatbot_audit_logging(auth_headers, policy_dir, monkeypatch):
     mock_chunk.chunk.source_document_id = "test_policy.md"
     mock_chunk.chunk.metadata_json = {"section_heading": "Rules"}
     
-    with patch("app.routers.policy_chatbot.retrieve_relevant_policy_chunks", return_value=[mock_chunk]), \
-         patch("app.routers.policy_chatbot.generate_policy_answer", return_value="You must be good."):
+    with patch("app.routers.policy_chatbot.answer_policy_question",
+               return_value=PolicyAnswer("You must be good.", [mock_chunk])):
         
         chat_res = client.post("/api/v1/policy-chat", json={"question": "What are the rules?"}, headers=auth_headers)
         assert chat_res.status_code == 200

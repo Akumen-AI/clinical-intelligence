@@ -2,6 +2,7 @@ import pytest
 import uuid
 import io
 from fastapi.testclient import TestClient
+from app.services.policy_rag_service import PolicyAnswer
 from unittest.mock import patch, MagicMock
 
 from app.main import app
@@ -179,8 +180,8 @@ def test_declarative_policy(clear_audit_log, tmp_path, monkeypatch):
 
     mock_chunk = MagicMock()
     mock_chunk.chunk.source_document_id = "test_pol.md"
-    with patch("app.routers.policy_chatbot.retrieve_relevant_policy_chunks", return_value=[mock_chunk]), \
-         patch("app.routers.policy_chatbot.generate_policy_answer", return_value="Test answer"):
+    with patch("app.routers.policy_chatbot.answer_policy_question",
+               return_value=PolicyAnswer("Test answer", [mock_chunk])):
         res2 = client.post("/api/v1/policy-chat", json={"question": "Test?"})
         assert res2.status_code == 200
 

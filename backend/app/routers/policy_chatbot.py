@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.services.policy_ingestion_service import DEFAULT_POLICY_DOCUMENTS_DIR, POLICY_INDEX_VERSION, ingest_policy_documents, policy_title
-from app.services.policy_rag_service import generate_policy_answer, retrieve_relevant_policy_chunks
+from app.services.policy_rag_service import answer_policy_question
 from app.services import audit_service
 from app.core.rbac import check_rbac
 from app.core.security import User
@@ -43,12 +43,9 @@ def policy_chat(
     current_user: User = Depends(check_rbac),
     db: Session = Depends(get_db)
 ) -> PolicyChatResponse:
-    matches = retrieve_relevant_policy_chunks(payload.question)
-    answer_text = generate_policy_answer(payload.question)
-    
-    from app.services.policy_rag_service import POLICY_NO_GROUNDED_ANSWER
-    has_answer = POLICY_NO_GROUNDED_ANSWER.lower() not in answer_text.lower()
-    
+    answer = answer_policy_question(payload.question)
+    has_answer = answer.grounded
+
     audit_service.write_entry(
         db=db,
         actor_user_id=current_user.id,
@@ -59,7 +56,8 @@ def policy_chat(
     )
 
     return PolicyChatResponse(
-        answer=answer_text,
+        answer=answer.text,
+        # Only the passages the answer rests on; none when no policy answers the question.
         citations=[
             {
                 "document_id": match.chunk.source_document_id,
@@ -70,7 +68,7 @@ def policy_chat(
                     + quote(match.chunk.source_document_id, safe="")
                 ),
             }
-            for match in matches
+            for match in answer.matches
         ],
     )
 

@@ -61,6 +61,18 @@ describe('PoliciesPage', () => {
     expect(cited).toHaveAttribute('data-cited', 'true');
   });
 
+  it('shows each point of an answer as its own list item', async () => {
+    api.askPolicy.mockResolvedValue({
+      answer: '- Request PTO at least 14 days ahead.\n- Leave over 5 days needs 30 days.',
+      citations: [{ document_id: 'Leave.md', section_heading: 'Section 5: Requesting Leave' }],
+    });
+    renderAs('nurse');
+    ask('How much notice do I need for annual leave?');
+    const first = await screen.findByText('Request PTO at least 14 days ahead.');
+    const items = within(first.closest('ul')).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual(['Request PTO at least 14 days ahead.', 'Leave over 5 days needs 30 days.']);
+  });
+
   it('says plainly when no policy covers the question, without showing sources', async () => {
     api.askPolicy.mockResolvedValue({
       answer: 'No grounded answer found in the hospital policy index.',

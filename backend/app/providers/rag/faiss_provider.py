@@ -161,6 +161,10 @@ class FaissVectorStoreProvider(VectorStoreProvider):
         index = self.indexes.get(scope)
         if not index or index.ntotal == 0:
             return []
+        if index.d != len(query_vector):
+            # Indexed with a different embedder (e.g. before a provider change): nothing in
+            # it is comparable until the scope is rebuilt.
+            return []
 
         q = np.array([query_vector], dtype=np.float32)
         faiss.normalize_L2(q)
