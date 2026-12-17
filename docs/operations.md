@@ -60,6 +60,12 @@ All three run in CI (`docker-stack` job). Set `COMPOSE_PROJECT` / `HTTP_PORT` to
   * Every other database runs `alembic upgrade head`.
 * **New migration:** `alembic revision --autogenerate -m "..."`, review it, then run `alembic check`. CI fails if models and migrations disagree, on both SQLite and PostgreSQL.
 
+## After upgrading
+
+* **Policy index:** policies are now indexed one section at a time, so answers cite the passage they came from. An index built by an older version still works, but cites whole documents. Rebuild it once: Policies → Rebuild index (admin, IT or compliance), or `cd backend && python -m app.services.policy_ingestion_service`. The library flags policies that need it.
+* **Bed numbers:** occupancy is measured against staffed beds set under Settings → Processing (admins). Until they are set, occupancy shows as not available rather than an assumed figure. The demo seed sets them.
+* **Cloud AI:** a `GEMINI_API_KEY` no longer sends anything to Google on its own when `AI_PROVIDER=ollama`. If you relied on Gemini as a fallback when Ollama is down, or on handwriting extraction, set `ALLOW_CLOUD_AI_FALLBACK=true`. Settings → System health shows the current routing.
+
 ## Background jobs
 
 | Process | Command | Notes |

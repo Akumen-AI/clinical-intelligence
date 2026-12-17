@@ -68,6 +68,22 @@ def get_admissions_metric(db: Session, department: Optional[str], start_date: Op
     }
 
 
+def bed_capacity(db: Session, department: Optional[str]) -> Optional[int]:
+    """
+    Staffed beds for a department, or for the hospital: its own setting, else the sum of
+    the departments that have one. None when nothing is set, so occupancy is not guessed.
+    """
+    from app.models.bed_capacity import BedCapacity, HOSPITAL_SCOPE
+    if department:
+        row = db.get(BedCapacity, department)
+        return row.beds if row else None
+    row = db.get(BedCapacity, HOSPITAL_SCOPE)
+    if row:
+        return row.beds
+    total = sum(r.beds for r in db.query(BedCapacity).filter(BedCapacity.scope != HOSPITAL_SCOPE).all())
+    return total or None
+
+
 def get_occupancy_metric(db: Session, department: Optional[str], start_date: Optional[str], end_date: Optional[str]) -> Dict[str, Any]:
     """
     Metric: Occupancy
@@ -75,11 +91,11 @@ def get_occupancy_metric(db: Session, department: Optional[str], start_date: Opt
     Inclusion Rules: admission_date <= target_date AND (discharge_date IS NULL OR discharge_date > target_date).
     Exclusion Rules: Outpatient visits lacking an admission_date.
     Numerator: Active admissions at the end of the window.
-    Denominator: Configured or assumed hospital/department capacity.
+    Denominator: Staffed beds set by an administrator (bed_capacity); the hospital falls back to the sum of its departments.
     Time Window: target_date is end_date (or today if not provided).
     Grouping: N/A
     Source Tables: Visit, Document.
-    Known Limitations: Capacity is hardcoded as a demo metric (200 hospital-wide, 50 per department).
+    Known Limitations: Not available until bed numbers are set; not capped at 100% (over capacity shows as such).
     """
     query = (
         db.query(Visit)
@@ -95,17 +111,30 @@ def get_occupancy_metric(db: Session, department: Optional[str], start_date: Opt
     query = query.filter((Visit.discharge_date.is_(None)) | (Visit.discharge_date > target_dt))
     
     active_count = query.count()
-    capacity = 50 if department else 200
-    rate = min((active_count / capacity) * 100.0, 100.0) if capacity else 0.0
-    
+    capacity = bed_capacity(db, department)
+    if not capacity:
+        return {
+            "key": "occupancy",
+            "label": "Occupancy",
+            "value": None,
+            "unit": "%",
+            "chart": [],
+            "series": [],
+            "available": False,
+            "note": "Bed numbers are not set. An administrator can add them under Settings → Processing.",
+        }
+    # Not capped at 100%: more patients than staffed beds is exactly what this should show.
+    rate = (active_count / capacity) * 100.0
     return {
         "key": "occupancy",
         "label": "Occupancy",
         "value": round(rate, 1),
         "unit": "%",
-        "chart": [{"label": "Occupied", "value": active_count}, {"label": "Available", "value": capacity - active_count}],
+        "chart": [{"label": "Occupied", "value": active_count}, {"label": "Available", "value": max(capacity - active_count, 0)}],
         "series": [],
         "available": True,
+        "capacity": capacity,
+        "occupied": active_count,
     }
 
 def get_disease_distribution_metric(db: Session, department: Optional[str], start_date: Optional[str], end_date: Optional[str]) -> Dict[str, Any]:

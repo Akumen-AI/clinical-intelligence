@@ -40,6 +40,15 @@ class DashboardMetric(BaseModel):
     series: List[Dict[str, Any]] = []
     available: bool = True
     note: Optional[str] = None
+    # Occupancy only: the beds it was measured against and the patients in them.
+    capacity: Optional[int] = None
+    occupied: Optional[int] = None
+
+
+class BedNumbers(BaseModel):
+    """Staffed beds: the hospital total (optional) and each department that has a number."""
+    hospital: Optional[int] = None
+    departments: Dict[str, int] = {}
 
 class DashboardFilter(BaseModel):
     department: Optional[str] = None

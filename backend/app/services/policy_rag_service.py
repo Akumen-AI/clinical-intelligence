@@ -62,13 +62,28 @@ def retrieve_relevant_policy_chunks(query: str, top_k: int = 5) -> list[PolicyCh
     return matches
 
 
+def _plain_sentences(content: str):
+    """
+    The sentences of a policy passage as a reader would quote them: headings, table rows
+    and rules are skipped, and Markdown emphasis, escapes and list markers removed.
+    """
+    for raw in content.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", "|")) or re.fullmatch(r"[-*_=\s]{3,}", line):
+            continue
+        line = re.sub(r"^([-*+]|\d+[)])\s+", "", line)
+        line = re.sub(r"(\*\*|__|`)", "", line.replace("\\", ""))
+        for sentence in re.split(r"(?<=[.!?])\s+", line):
+            if sentence.strip():
+                yield sentence.strip()
+
+
 def _extractive_answer(query: str, matches: list[PolicyChunkMatch]) -> str:
     """Return a short, readable answer assembled from the best policy sentences."""
     query_terms = set(re.findall(r"[a-z0-9]+", query.lower()))
     candidates = []
     for match in matches:
-        for sentence in re.split(r"(?<=[.!?])\s+", match.chunk.content):
-            sentence = re.sub(r"^#+\s*", "", sentence).strip()
+        for sentence in _plain_sentences(match.chunk.content):
             if sentence:
                 overlap = len(query_terms & set(re.findall(r"[a-z0-9]+", sentence.lower())))
                 candidates.append((overlap, match.similarity, sentence))

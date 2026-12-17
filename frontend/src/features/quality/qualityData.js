@@ -58,3 +58,10 @@ export const completenessSummary = (patients = []) => {
   const documented = patients.reduce((a, p) => a + p.total_documented, 0);
   return { complete, documentedShare: required ? documented / required : null };
 };
+
+/** Where a patient's documented items came from, in a few words: "2 from notes, 1 from records". */
+export const documentedFrom = (items = []) => {
+  const notes = items.filter((d) => d.source === 'Clinician note').length;
+  const records = items.length - notes;
+  return [notes && `${notes} from notes`, records && `${records} from records`].filter(Boolean).join(', ');
+};

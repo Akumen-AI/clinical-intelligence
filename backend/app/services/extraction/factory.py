@@ -21,7 +21,8 @@ def _is_ollama_available(host: str = None) -> bool:
 def get_field_extractor() -> ClinicalFieldExtractor:
     """
     Returns the best available field extractor.
-    Strategy: Try configured provider -> Ollama (if available) -> Gemini -> Rule-based fallback.
+    Strategy: configured provider -> Ollama (if available) -> Gemini (only if
+    settings.cloud_ai_permitted) -> rule-based fallback.
     """
     provider = settings.AI_PROVIDER.lower()
 
@@ -38,10 +39,10 @@ def get_field_extractor() -> ClinicalFieldExtractor:
         logger.info("[Field Extraction] Using Ollama field extractor (local model detected).")
         return OllamaFieldExtractor()
 
-    if settings.GEMINI_API_KEY:
-        logger.info("[Field Extraction] Ollama not available. Falling back to Gemini field extractor.")
+    if settings.cloud_ai_permitted:
+        logger.warning("[Field Extraction] Ollama not available. Falling back to Gemini (ALLOW_CLOUD_AI_FALLBACK=true).")
         from app.services.extraction.gemini_extractor import GeminiFieldExtractor
         return GeminiFieldExtractor()
 
-    logger.info("[Field Extraction] Neither Ollama nor Gemini available. Using Rule-based field extractor.")
+    logger.info("[Field Extraction] No local LLM (Ollama unreachable; cloud fallback not allowed). Using Rule-based field extractor.")
     return RuleBasedFieldExtractor()

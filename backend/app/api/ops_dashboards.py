@@ -67,6 +67,80 @@ async def dashboard_departments(
     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Role not permitted to access operational dashboards.")
 
 
+def _read_beds(db: Session):
+    from app.models.bed_capacity import BedCapacity, HOSPITAL_SCOPE
+    from app.schemas.dashboard import BedNumbers
+    rows = db.query(BedCapacity).all()
+    return BedNumbers(
+        hospital=next((r.beds for r in rows if r.scope == HOSPITAL_SCOPE), None),
+        departments={r.scope: r.beds for r in rows if r.scope != HOSPITAL_SCOPE},
+    )
+
+
+@router.get("/beds")
+async def get_bed_numbers(db: Session = Depends(get_db), current_user: User = Depends(_require_dashboard_access)):
+    """Staffed beds used for occupancy. Numbers only, no patient data."""
+    from app.core.authorization import Operation, ResourceType
+    if not AuthorizationService._has_global_access(current_user, ResourceType.DASHBOARD, Operation.READ):
+        from app.core.authorization import _role
+        if _role(current_user) != UserRole.DEPARTMENT_HEAD.value:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Role not permitted to access operational dashboards.")
+    return _read_beds(db)
+
+
+@router.put("/beds")
+async def set_bed_numbers(payload: dict, db: Session = Depends(get_db), current_user: User = Depends(_require_dashboard_access)):
+    """
+    Replace the staffed bed numbers. Administrators only; audited. A department left out
+    or set to null has no number (its occupancy shows as not available).
+    """
+    from datetime import datetime, timezone
+    from app.core.authorization import Operation
+    from app.models.bed_capacity import BedCapacity, HOSPITAL_SCOPE
+    from app.schemas.dashboard import BedNumbers
+    AuthorizationService.assert_can_access_system_config(current_user, Operation.WRITE)
+
+    hospital = payload.get("hospital")
+    departments = payload.get("departments") or {}
+    if not isinstance(departments, dict):
+        raise HTTPException(status_code=422, detail="departments must map a department name to a number of beds.")
+
+    def valid(value, where):
+        if value is None:
+            return None
+        if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 100000:
+            raise HTTPException(status_code=422, detail=f"{where}: enter a whole number of beds from 1 to 100000.")
+        return value
+
+    wanted = {}
+    if valid(hospital, "Hospital") is not None:
+        wanted[HOSPITAL_SCOPE] = hospital
+    for name, beds in departments.items():
+        name = str(name).strip()
+        if not name or name == HOSPITAL_SCOPE or len(name) > 128:
+            raise HTTPException(status_code=422, detail=f"Unknown department name: {name!r}.")
+        if valid(beds, name) is not None:
+            wanted[name] = beds
+
+    before = _read_beds(db)
+    db.query(BedCapacity).delete()
+    now = datetime.now(timezone.utc)
+    for scope, beds in wanted.items():
+        db.add(BedCapacity(scope=scope, beds=beds, updated_at=now, updated_by=current_user.id))
+    db.commit()
+    after = _read_beds(db)
+    write_entry(
+        db=db,
+        actor_user_id=current_user.id,
+        action_type="bed_numbers_updated",
+        target_entity="bed_capacity",
+        patient_id=None,
+        rationale="Staffed bed numbers changed",
+        context={"before": before.model_dump(), "after": after.model_dump()},
+    )
+    return after
+
+
 @router.get("/hospital", response_model=HospitalDashboardResponse)
 async def hospital_dashboard(
     start_date: Optional[str] = Query(None),

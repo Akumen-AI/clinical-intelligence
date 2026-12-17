@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  completenessSummary, matchReasons, matchStrength, mergeMoves, mrnText, patientLabel, recordCount,
+  completenessSummary, documentedFrom, matchReasons, matchStrength, mergeMoves, mrnText, patientLabel, recordCount,
 } from '../qualityData';
 
 describe('matchStrength', () => {
@@ -52,5 +52,13 @@ describe('completenessSummary', () => {
     ]);
     expect(out).toEqual({ complete: 1, documentedShare: 0.9 });
     expect(completenessSummary([]).documentedShare).toBeNull();
+  });
+});
+
+describe('documentedFrom', () => {
+  it('says where documented items came from', () => {
+    expect(documentedFrom([{ source: 'Clinician note' }, { source: 'Clinician note' }, { source: 'Allergy record' }])).toBe('2 from notes, 1 from records');
+    expect(documentedFrom([{ source: 'Medication record' }])).toBe('1 from records');
+    expect(documentedFrom([])).toBe('');
   });
 });

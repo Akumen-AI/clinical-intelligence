@@ -4,13 +4,16 @@ from typing import Optional, Any
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 
-from app.config.complaint_checklists import COMPLAINT_CHECKLISTS, BANNED_PHRASES
+from app.config.complaint_checklists import COMPLAINT_CHECKLISTS, BANNED_PHRASES, DOCUMENTATION_EVIDENCE
 from app.models.department_completeness_setting import DepartmentCompletenessSetting
 from app.models.patient import Patient
 from app.models.clinical_entities import Allergy, Medication, Vital, Procedure, LabResult
 from app.models.canonical_patient_record import CanonicalPatientRecord
 from app.models.document import Document
-from app.schemas.completeness import CompletenessCheckResponse, MissingFieldItem
+from app.schemas.completeness import CompletenessCheckResponse, DocumentedFieldItem, MissingFieldItem
+from app.models.extracted_field import ExtractedField, VerificationStatus
+from app.models.note import Note
+import re
 
 log = structlog.get_logger()
 
@@ -39,6 +42,15 @@ LABEL_TO_FIELD: dict[str, str] = {
 }
 
 
+# Field names a verified document value may carry for a checklist item (the slot's own
+# field name, plus the names extraction already uses).
+FIELD_NAMES_FOR_LABEL: dict[str, set[str]] = {label: {field} for label, field in LABEL_TO_FIELD.items()}
+FIELD_NAMES_FOR_LABEL["Known allergies"] |= {"allergies"}
+FIELD_NAMES_FOR_LABEL["Current medications"] |= {"medications", "current_medications"}
+
+_EVIDENCE_PATTERNS = {label: re.compile(pattern, re.IGNORECASE) for label, pattern in DOCUMENTATION_EVIDENCE.items()}
+
+
 class CompletenessService:
     def __init__(self, db: Session):
         self.db = db
@@ -53,6 +65,51 @@ class CompletenessService:
                 raise ValueError(
                     f"Completeness label contains banned phrase '{phrase}': {label!r}"
                 )
+
+    # ------------------------------------------------------------------
+    # Where a checklist item is documented
+    # ------------------------------------------------------------------
+    def _evidence(self, patient_id: str):
+        """
+        Returns a lookup: checklist label -> (source, when) for the first place it is
+        documented, or None. In order: the structured record (allergies, medications),
+        a verified value read from a document, then the patient's clinician notes, newest
+        first. Only the source is reported, never the text (AC-3).
+        """
+        has_allergies = self.db.query(Allergy.id).filter(Allergy.patient_id == patient_id).first() is not None
+        has_meds = self.db.query(Medication.id).filter(Medication.patient_id == patient_id).first() is not None
+
+        doc_ids = [d.document_id for d in self.db.query(Document.document_id).filter(Document.patient_id == patient_id).all()]
+        verified: set[str] = set()
+        if doc_ids:
+            verified |= {r.field_name for r in self.db.query(CanonicalPatientRecord.field_name).filter(CanonicalPatientRecord.document_id.in_(doc_ids)).all()}
+            verified |= {r.field_name for r in self.db.query(ExtractedField.field_name).filter(
+                ExtractedField.document_id.in_(doc_ids),
+                ExtractedField.verification_status.in_([VerificationStatus.HUMAN_VERIFIED, VerificationStatus.AUTO_PASSED]),
+            ).all()}
+
+        notes = (
+            self.db.query(Note.content, Note.created_at)
+            .filter(Note.patient_id == patient_id)
+            .order_by(Note.created_at.desc())
+            .all()
+        )
+
+        def find(label: str):
+            if label == "Known allergies" and has_allergies:
+                return ("Allergy record", None)
+            if label == "Current medications" and has_meds:
+                return ("Medication record", None)
+            if FIELD_NAMES_FOR_LABEL.get(label, set()) & verified:
+                return ("Verified document value", None)
+            pattern = _EVIDENCE_PATTERNS.get(label)
+            if pattern:
+                for content, created_at in notes:
+                    if content and pattern.search(content):
+                        return ("Clinician note", created_at)
+            return None
+
+        return find
 
     # ------------------------------------------------------------------
     # Toggle check
@@ -107,50 +164,23 @@ class CompletenessService:
         if patient is None:
             raise ValueError(f"Patient {patient_id} not found")
 
-        # Pre-query related normalized tables for patient to enhance detection
-        has_allergies = False
-        has_meds = False
-        try:
-            alg_res = self.db.query(Allergy).filter(Allergy.patient_id == patient_str).all()
-            has_allergies = len(alg_res) > 0
-            med_res = self.db.query(Medication).filter(Medication.patient_id == patient_str).all()
-            has_meds = len(med_res) > 0
-        except Exception:
-            pass
-
-        # Query generic canonical records for patient if documents exist
-        canonical_fields: set[str] = set()
-        try:
-            doc_ids = [d.document_id for d in self.db.query(Document.document_id).filter(Document.patient_id == patient_str).all()]
-            if doc_ids:
-                can_res = self.db.query(CanonicalPatientRecord.field_name).filter(CanonicalPatientRecord.document_id.in_(doc_ids)).all()
-                canonical_fields = set(f.field_name for f in can_res)
-        except Exception:
-            pass
-
+        evidence = self._evidence(patient_str)
         missing: list[MissingFieldItem] = []
-        documented_count = 0
+        documented: list[DocumentedFieldItem] = []
 
         for label in checklist:
             self._validate_label(label)  # AC-3 guard
             field_attr = LABEL_TO_FIELD.get(label)
-
             value = getattr(patient, field_attr, None) if field_attr else None
-
-            # Special checks for allergies & medications normalized entities or canonical records
-            if label == "Known allergies" and has_allergies:
-                value = True
-            elif label == "Current medications" and has_meds:
-                value = True
-            elif field_attr and field_attr in canonical_fields:
-                value = True
-
-            is_missing = value is None or (isinstance(value, str) and not value.strip())
-
-            if is_missing:
-                missing.append(MissingFieldItem(field_label=label))
+            if value is not None and not (isinstance(value, str) and not value.strip()):
+                documented.append(DocumentedFieldItem(field_label=label, source="Patient record"))
+                continue
+            found = evidence(label)
+            if found:
+                documented.append(DocumentedFieldItem(field_label=label, source=found[0], recorded_at=found[1]))
             else:
-                documented_count += 1
+                missing.append(MissingFieldItem(field_label=label))
+        documented_count = len(documented)
 
         log.info(
             "completeness_check_complete",
@@ -166,4 +196,5 @@ class CompletenessService:
             total_required=len(checklist),
             total_documented=documented_count,
             feature_enabled=True,
+            documented_fields=documented,
         )

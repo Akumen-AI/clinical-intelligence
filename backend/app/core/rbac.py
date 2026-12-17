@@ -50,6 +50,8 @@ RBAC_MATRIX: Dict[str, Union[Set[UserRole], Dict[str, Set[UserRole]]]] = {
     
     # User & access administration
     "/api/v1/admin": {UserRole.HOSPITAL_ADMIN},
+    # Where document AI runs (local model, cloud fallback): for the people who operate it.
+    "/api/v1/health/ai": {UserRole.HOSPITAL_ADMIN, UserRole.IT},
 
     # Audit Logs (correction-logs)
     "/api/v1/correction-logs": {UserRole.HOSPITAL_ADMIN, UserRole.COMPLIANCE},

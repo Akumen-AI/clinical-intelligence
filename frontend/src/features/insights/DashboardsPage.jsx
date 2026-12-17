@@ -11,8 +11,9 @@ import { RANGE_PRESETS, bucketVisits, rangeFor } from './insightsData';
 import { saveBlob } from '../../utils/download';
 
 const TILE_KEYS = ['admissions', 'occupancy', 'readmission_rate', 'average_stay'];
-// Bed numbers aren't configured yet; the server assumes 200 beds hospital-wide and 50 per department.
-const occupancyNote = (department) => `In hospital at the end of the period, out of an assumed ${department ? 50 : 200} beds`;
+const occupancyNote = (m) => (m?.capacity
+  ? `${m.occupied ?? 0} in hospital at the end of the period, of ${m.capacity} staffed beds`
+  : 'In hospital at the end of the period');
 const TILE_NOTES = {
   readmission_rate: 'Readmitted within 30 days of discharge',
   average_stay: 'From admission to discharge',
@@ -119,7 +120,7 @@ export default function DashboardsPage() {
               label={m?.label || ' '}
               value={unavailable ? 'Not available' : formatMetric(m?.value, m?.unit)}
               unit={unavailable ? null : m?.unit}
-              note={unavailable ? m.note : key === 'occupancy' ? occupancyNote(department) : TILE_NOTES[key]}
+              note={unavailable ? m.note : key === 'occupancy' ? occupancyNote(m) : TILE_NOTES[key]}
               tone={unavailable ? 'caution' : 'neutral'}
               loading={!dash.isSuccess && !dash.isError}
             />

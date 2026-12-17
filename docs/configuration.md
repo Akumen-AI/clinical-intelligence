@@ -48,16 +48,17 @@ Relative paths are resolved against `backend/`, not the current directory. That 
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `AI_PROVIDER` | `ollama` | `ollama` or `gemini`. With `ollama`, classification and extraction fall back to Gemini (if a key is set) and then to rule-based extraction plus manual review. |
+| `AI_PROVIDER` | `ollama` | `ollama` (local) or `gemini` (document content is sent to Google). With `ollama`, if Ollama is unreachable, classification and extraction use the deterministic keyword classifier and rule-based extraction, with manual review. |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama server for classification, extraction, RAG answers and report parsing. In Docker: `http://host.docker.internal:11434` or `http://ollama:11434`. |
 | `OLLAMA_MODEL` | `qwen3:4b` | Ollama model name. |
 | `OLLAMA_TIMEOUT` | `120` | Read timeout (seconds) for Ollama calls. |
-| `GEMINI_API_KEY` | (empty) | Enables Gemini (`AI_PROVIDER=gemini`), handwriting extraction and semantic embeddings. |
+| `GEMINI_API_KEY` | (empty) | Used only when `AI_PROVIDER=gemini` or `ALLOW_CLOUD_AI_FALLBACK=true`. A key on its own sends nothing to Google. |
+| `ALLOW_CLOUD_AI_FALLBACK` | `false` | With `AI_PROVIDER=ollama`: let classification and extraction fall back to Gemini when Ollama is unreachable, and allow handwriting extraction (page images go to Gemini). Leave off unless your data-processing agreement covers it. Admins and IT can see the current routing under Settings → System health. |
 | `POLICY_LLM_ENABLED` | `true` | `false` makes the policy chatbot always use the extractive answer. |
 | `REPORT_LLM_ENABLED` | `true` | `false` makes NL reports always use the rule-based filter parser. |
 | `REPORT_LLM_MODEL` / `REPORT_LLM_URL` | `OLLAMA_MODEL` / `OLLAMA_HOST/api/generate` | Override the model used to parse report requests. |
 
-Without `GEMINI_API_KEY`, embeddings use a deterministic hashed bag-of-words. That needs no network, but it matches on shared words, not meaning.
+Unless `AI_PROVIDER=gemini`, embeddings use a deterministic hashed bag-of-words. That needs no network, but it matches on shared words, not meaning.
 
 ## Pipeline thresholds
 
@@ -68,7 +69,7 @@ Without `GEMINI_API_KEY`, embeddings use a deterministic hashed bag-of-words. Th
 | `RAG_SIMILARITY_THRESHOLD` | `0.5` | Minimum similarity for a patient chunk to be used as evidence. |
 | `DUPLICATE_THRESHOLD` | `0.80` | Name-similarity threshold for duplicate-patient flags. |
 | `OCR_PAGE_TIMEOUT` | `120` | Per-page timeout (seconds) for the PaddleOCR subprocess. |
-| `HANDWRITING_EXTRACTION_ENABLED` | `true` | Route low-confidence OCR to Gemini handwriting extraction (requires `GEMINI_API_KEY`). |
+| `HANDWRITING_EXTRACTION_ENABLED` | `true` | Route low-confidence OCR to Gemini handwriting extraction. Needs `GEMINI_API_KEY` and either `AI_PROVIDER=gemini` or `ALLOW_CLOUD_AI_FALLBACK=true`; otherwise those pages go to manual review. |
 | `HANDWRITING_OCR_CONFIDENCE_THRESHOLD` | `0.85` | Per-fragment OCR confidence considered "low". |
 | `HANDWRITING_LOW_CONFIDENCE_PROPORTION` | `0.15` | Proportion of low-confidence fragments that triggers handwriting routing. |
 | `HANDWRITING_CONSECUTIVE_LOW_CONFIDENCE_COUNT` | `3` | Consecutive low-confidence fragments that trigger handwriting routing. |
@@ -103,4 +104,4 @@ Prometheus metrics are always available at `GET /metrics` on the API (internal; 
 | `DOMAIN` | (none) | Public hostname. Required by `docker-compose.prod.yml`, where Caddy obtains its TLS certificate. |
 | `GRAFANA_PASSWORD` | `change-me` | Grafana admin password (`--profile monitoring`). |
 | `SENTRY_DSN` | (empty) | Forwarded to backend containers. |
-| `AI_PROVIDER`, `OLLAMA_HOST`, `OLLAMA_MODEL`, `GEMINI_API_KEY` | see above | Forwarded to the backend containers. |
+| `AI_PROVIDER`, `OLLAMA_HOST`, `OLLAMA_MODEL`, `GEMINI_API_KEY`, `ALLOW_CLOUD_AI_FALLBACK` | see above | Forwarded to the backend containers. |

@@ -13,13 +13,15 @@ export default defineConfig(({ command }) => ({
   build: {
     outDir: process.env.VITE_OUT_DIR || '../backend/app/static',
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         // Large, rarely-changing vendor libraries get their own cacheable chunks.
-        manualChunks: {
-          react: ['react', 'react-dom', 'react-router-dom'],
-          charts: ['recharts'],
-          markdown: ['react-markdown', 'remark-gfm'],
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/ },
+            { name: 'charts', test: /node_modules[\\/](recharts|d3-[^\\/]+|victory-vendor)[\\/]/ },
+            { name: 'markdown', test: /node_modules[\\/](react-markdown|remark-[^\\/]+|micromark[^\\/]*|mdast-[^\\/]+|unified|hast-[^\\/]+)[\\/]/ },
+          ],
         },
       },
     },

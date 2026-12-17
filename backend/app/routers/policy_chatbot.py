@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.services.policy_ingestion_service import DEFAULT_POLICY_DOCUMENTS_DIR, ingest_policy_documents
+from app.services.policy_ingestion_service import DEFAULT_POLICY_DOCUMENTS_DIR, POLICY_INDEX_VERSION, ingest_policy_documents, policy_title
 from app.services.policy_rag_service import generate_policy_answer, retrieve_relevant_policy_chunks
 from app.services import audit_service
 from app.core.rbac import check_rbac
@@ -158,40 +158,10 @@ class PolicyDocumentOut(BaseModel):
     size_bytes: int
     modified_at: str
     sections_indexed: int
+    # Indexed by an older version (whole documents, not sections): rebuild the index.
+    index_outdated: bool = False
 
 
-_GENERIC_HEADINGS = {"table of contents", "contents", "index"}
-
-
-def _plain_heading(line: str) -> str:
-    """A heading or bold line without its Markdown marks: '# **1\\. Scope**' -> '1. Scope'."""
-    text = line.lstrip("#").strip().replace("\\", "")
-    return text.strip("*_ ").strip()
-
-
-def _policy_title(path: Path) -> str:
-    """
-    The policy's title: its first top-level heading, or a bold opening line. Contents
-    headings are skipped, an all-capitals letterhead gives way to the heading right
-    below it, and all-capitals titles are put in title case. Else the file name in words.
-    """
-    try:
-        lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()[:40]]
-    except (OSError, UnicodeDecodeError):
-        lines = []
-    for i, line in enumerate(lines):
-        is_h1 = line.startswith("# ")
-        is_bold_opening = line.startswith("**") and line.endswith("**") and len(line) > 4
-        if not (is_h1 or is_bold_opening):
-            continue
-        title = _plain_heading(line)
-        if not title or title.lower() in _GENERIC_HEADINGS:
-            continue
-        below = lines[i + 1] if i + 1 < len(lines) else ""
-        if is_h1 and title.isupper() and below.startswith("# "):
-            continue  # a letterhead such as "# DEMO HOSPITAL" above the real title
-        return title.title() if title.isupper() else title
-    return path.stem.replace("_", " ").replace("-", " ")
 
 
 @router.get("/api/v1/policy-chat/documents", response_model=list[PolicyDocumentOut])
@@ -201,7 +171,9 @@ def list_policy_documents(current_user: User = Depends(check_rbac), db: Session 
     from app.providers.rag import get_vector_store
     from app.providers.rag.base import RetrievalScope
     documents_dir = Path(DEFAULT_POLICY_DOCUMENTS_DIR)
-    counts = get_vector_store().count_by_metadata(RetrievalScope.POLICY, "source_document_id")
+    store = get_vector_store()
+    counts = store.count_by_metadata(RetrievalScope.POLICY, "source_document_id")
+    current = store.count_by_metadata(RetrievalScope.POLICY, "source_document_id", where={"index_version": POLICY_INDEX_VERSION})
     out = []
     if documents_dir.is_dir():
         for path in sorted(documents_dir.iterdir()):
@@ -210,10 +182,11 @@ def list_policy_documents(current_user: User = Depends(check_rbac), db: Session 
             stat = path.stat()
             out.append(PolicyDocumentOut(
                 filename=path.name,
-                title=_policy_title(path),
+                title=policy_title(path),
                 size_bytes=stat.st_size,
                 modified_at=datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
                 sections_indexed=int(counts.get(path.name, 0)),
+                index_outdated=bool(counts.get(path.name)) and not current.get(path.name),
             ))
     return out
 

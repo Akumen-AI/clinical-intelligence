@@ -16,7 +16,7 @@ users ─┬─< refresh_tokens
                                ├─< patient_duplicate_flags (pairs of patients)
                                └─< rag_conversations ─< rag_messages
 departments ─< department_completeness_settings
-audit_log_entries, upload_logs, system_config, report_requests, scheduled_reports, policy_rag_chunks (no patient link)
+audit_log_entries, upload_logs, system_config, bed_capacity, report_requests, scheduled_reports, policy_rag_chunks (no patient link)
 ```
 
 ## Identity and access
@@ -96,3 +96,4 @@ Coded entities also carry terminology-mapping metadata: `mapping_status`, `mappi
 | `report_runs` | One row per execution: `schedule_id`, `status`, `row_count`, `error`, `file_uri` (`uploads/reports/<id>.<ext>`). |
 | `departments`, `department_completeness_settings` | Per-department toggle for documentation-completeness flags. |
 | `system_config` | Runtime overrides, e.g. the confidence threshold and watched folder. |
+| `bed_capacity` | Staffed beds for occupancy: `scope` (a department name, or `*` for the hospital), `beds`, `updated_by`. No row means occupancy is not available. |

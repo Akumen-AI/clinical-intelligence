@@ -2,10 +2,8 @@ import PropTypes from 'prop-types';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { AuthContext } from './useAuth';
 import apiClient, { APP_BASE, loginPath } from '../api/client';
+import { IDLE_TIMEOUT_MS, IDLE_WARNING_MS } from './idle';
 
-// Sign out after this much inactivity (shared workstations on wards), with a warning first.
-export const IDLE_TIMEOUT_MS = Number(import.meta.env.VITE_IDLE_TIMEOUT_MINUTES || 30) * 60 * 1000;
-export const IDLE_WARNING_MS = Math.min(60 * 1000, IDLE_TIMEOUT_MS / 2);
 const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'touchstart', 'scroll'];
 
 // The in-app path (without the router base) to come back to after signing in again.
@@ -26,7 +24,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const response = await apiClient.get('/auth/me');
       setUser(response.data);
-    } catch (e) {
+    } catch {
       setUser(null);
     } finally {
       setIsLoading(false);

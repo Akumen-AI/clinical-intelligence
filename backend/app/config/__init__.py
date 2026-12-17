@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str = "qwen3:4b"
     OLLAMA_TIMEOUT: int = 120  # seconds — read timeout for Ollama API calls
     GEMINI_API_KEY: str = ""
+    # With AI_PROVIDER=ollama, a Gemini key alone never sends document content to Google.
+    # Set true to let classification, extraction and handwriting fall back to Gemini.
+    ALLOW_CLOUD_AI_FALLBACK: bool = False
     POLICY_LLM_ENABLED: bool = True
     REPORT_LLM_ENABLED: bool = True
     REPORT_LLM_MODEL: str = ""
@@ -111,6 +114,16 @@ class Settings(BaseSettings):
         if self.CELERY_TASK_ALWAYS_EAGER is None:
             self.CELERY_TASK_ALWAYS_EAGER = self.DEV_MODE
         return self
+
+    @property
+    def cloud_ai_permitted(self) -> bool:
+        """
+        Whether document content may be sent to Gemini: it is the chosen provider, or the
+        operator explicitly allowed it as a fallback. A key on its own is never enough.
+        """
+        if not self.GEMINI_API_KEY:
+            return False
+        return str(self.AI_PROVIDER).lower() == "gemini" or bool(self.ALLOW_CLOUD_AI_FALLBACK)
 
     @property
     def cors_origins(self) -> List[str]:

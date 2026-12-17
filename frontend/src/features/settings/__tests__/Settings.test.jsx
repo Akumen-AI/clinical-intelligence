@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import UsersPage from '../UsersPage';
 import ProcessingPage from '../ProcessingPage';
+import SystemPage from '../SystemPage';
 import { ToastProvider, TooltipProvider } from '../../../design-system';
 import * as api from '../../../api';
 import apiClient from '../../../api/client';
@@ -21,6 +22,8 @@ vi.mock('../../../api', () => ({
   updateThresholdConfig: vi.fn(),
   getWatchedFolderConfig: vi.fn(),
   updateWatchedFolderConfig: vi.fn(),
+  fetchBedNumbers: vi.fn(),
+  saveBedNumbers: vi.fn(),
 }));
 vi.mock('../../../api/client', () => ({ default: { get: vi.fn() } }));
 
@@ -109,6 +112,22 @@ describe('ProcessingPage', () => {
     api.updateThresholdConfig.mockResolvedValue({ threshold: 0.75, source: 'db' });
     api.getWatchedFolderConfig.mockResolvedValue({ path: '/var/lib/scanner', source: 'db', poll_interval_seconds: 10 });
     api.updateWatchedFolderConfig.mockResolvedValue({ path: '/srv/scans', source: 'db' });
+    api.fetchBedNumbers.mockResolvedValue({ hospital: null, departments: { Cardiology: 40 } });
+    apiClient.get.mockResolvedValue({ data: { departments: ['Cardiology', 'Neurology'], can_view_all: true } });
+  });
+
+  it('saves bed numbers, leaving empty ones unset, and refuses non-whole numbers', async () => {
+    api.saveBedNumbers.mockResolvedValue({ hospital: null, departments: { Cardiology: 40, Neurology: 30 } });
+    wrap(<ProcessingPage />);
+    const cardiology = await screen.findByLabelText(/^Cardiology/);
+    expect(cardiology).toHaveValue('40');
+    expect(screen.getByText(/departments’ total \(40\)/)).toBeInTheDocument();
+    const neurology = screen.getByLabelText(/^Neurology/);
+    fireEvent.change(neurology, { target: { value: '2.5' } });
+    expect(screen.getByRole('button', { name: 'Save bed numbers' })).toBeDisabled();
+    fireEvent.change(neurology, { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save bed numbers' }));
+    await waitFor(() => expect(api.saveBedNumbers).toHaveBeenCalledWith({ hospital: null, departments: { Cardiology: 40, Neurology: 30 } }));
   });
 
   it('confirms before lowering the threshold, and explains the effect', async () => {
@@ -139,5 +158,35 @@ describe('ProcessingPage', () => {
     fireEvent.change(input, { target: { value: '/srv/scans' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save folder' }));
     await waitFor(() => expect(api.updateWatchedFolderConfig).toHaveBeenCalledWith('/srv/scans'));
+  });
+});
+
+describe('SystemPage', () => {
+  const route = (ai) => (path) => {
+    if (path === '/health/ai') return Promise.resolve({ data: ai });
+    if (path === '/health/queue') return Promise.resolve({ data: { status: 'healthy', mode: 'broker', queue_length: 0 } });
+    return Promise.resolve({ data: { status: 'healthy', db: 'ok' } });
+  };
+  const LOCAL = {
+    provider: 'ollama', local_model: 'qwen3:4b', local_model_reachable: true, cloud_key_configured: true,
+    cloud_fallback_allowed: false, cloud_permitted: false, handwriting_extraction: false,
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('says plainly that nothing goes to Google when the cloud fallback is off, even with a key', async () => {
+    apiClient.get.mockImplementation(route(LOCAL));
+    wrap(<SystemPage />);
+    expect(await screen.findByText('qwen3:4b running')).toBeInTheDocument();
+    expect(screen.getByText(/A Gemini key is configured but not used: nothing is sent to Google/)).toBeInTheDocument();
+    expect(screen.getByText('Handwritten pages go to manual review.')).toBeInTheDocument();
+  });
+
+  it('warns when the local model is down and the cloud fallback is allowed', async () => {
+    apiClient.get.mockImplementation(route({ ...LOCAL, local_model_reachable: false, cloud_fallback_allowed: true, cloud_permitted: true, handwriting_extraction: true }));
+    wrap(<SystemPage />);
+    expect(await screen.findByText('qwen3:4b not reachable')).toBeInTheDocument();
+    expect(screen.getByText('Documents are being read by Gemini until the local model is back.')).toBeInTheDocument();
+    expect(screen.getByText('Allowed')).toBeInTheDocument();
   });
 });

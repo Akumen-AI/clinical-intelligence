@@ -53,6 +53,7 @@ export default function PoliciesPage() {
 
   const docs = library.data || [];
   const unindexed = docs.filter((d) => !d.sections_indexed).length;
+  const outdated = docs.filter((d) => d.index_outdated).length;
 
   return (
     <div className="mx-auto flex w-full max-w-content flex-col gap-6 px-6 py-8 lg:px-8">
@@ -77,6 +78,11 @@ export default function PoliciesPage() {
                 <p className="text-label text-fg-secondary">Add or replace policies as Markdown (.md) or plain text (.txt). A file with the same name replaces the old one. Adding rebuilds the search index.</p>
                 {uploadError && <Notice tone="critical">{uploadError}</Notice>}
                 {unindexed > 0 && <Notice tone="caution">{unindexed} polic{unindexed === 1 ? 'y is' : 'ies are'} not searchable yet. Rebuild the index.</Notice>}
+                {outdated > 0 && (
+                  <Notice tone="caution" title="Rebuild the index">
+                    {outdated} polic{outdated === 1 ? 'y was' : 'ies were'} indexed by an older version as whole documents. Rebuild so answers point to the exact section.
+                  </Notice>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <Button variant="primary" icon={<Upload size={16} />} loading={upload.isPending} onClick={() => fileRef.current?.click()}>Add policies</Button>
                   <Button icon={<RefreshCw size={16} />} loading={reindex.isPending} onClick={() => reindex.mutate()}>Rebuild index</Button>

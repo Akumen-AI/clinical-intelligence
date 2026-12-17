@@ -18,12 +18,12 @@ def get_handwriting_extractor() -> HandwritingExtractor:
     Returns the best available handwriting extraction engine.
 
     Currently supports:
-      - Gemini multimodal (requires GEMINI_API_KEY)
+      - Gemini multimodal (requires settings.cloud_ai_permitted: page images leave the site)
 
     Raises:
         ValueError: If no suitable engine is available (no API key).
     """
-    if settings.GEMINI_API_KEY:
+    if settings.cloud_ai_permitted:
         from app.services.handwriting.gemini_handwriting_extractor import (
             GeminiHandwritingExtractor,
         )
@@ -31,6 +31,6 @@ def get_handwriting_extractor() -> HandwritingExtractor:
         return GeminiHandwritingExtractor()
 
     raise ValueError(
-        "[Handwriting Extraction] No handwriting extractor available. "
-        "GEMINI_API_KEY is required for handwriting extraction."
+        "[Handwriting Extraction] No handwriting extractor available. It sends page images to Gemini, "
+        "so it needs GEMINI_API_KEY and either AI_PROVIDER=gemini or ALLOW_CLOUD_AI_FALLBACK=true."
     )

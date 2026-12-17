@@ -20,7 +20,8 @@ def _is_ollama_available(host: str = None) -> bool:
 def get_document_classifier() -> DocumentClassifier:
     """
     Returns the best available classifier.
-    Strategy: Try Ollama first (local), fall back to Gemini if Ollama is unavailable.
+    Strategy: Ollama (local); Gemini only when configured or explicitly allowed as a
+    fallback (settings.cloud_ai_permitted); otherwise the deterministic keyword classifier.
     """
     provider = settings.AI_PROVIDER.lower()
 
@@ -35,13 +36,13 @@ def get_document_classifier() -> DocumentClassifier:
         logger.info("[Classification] Using Ollama classifier (local model detected).")
         return OllamaClassifier()
 
-    # Ollama not available — try Gemini as fallback
-    if settings.GEMINI_API_KEY:
-        logger.info("[Classification] Ollama not available. Falling back to Gemini classifier.")
+    # Ollama not available: Gemini only if the operator allowed document text to leave the site.
+    if settings.cloud_ai_permitted:
+        logger.warning("[Classification] Ollama not available. Falling back to Gemini (ALLOW_CLOUD_AI_FALLBACK=true).")
         from app.services.classification.gemini_classifier import GeminiClassifier
         return GeminiClassifier()
 
-    logger.warning("[Classification] No LLM classifier available (Ollama unreachable, no GEMINI_API_KEY). "
+    logger.warning("[Classification] No local LLM classifier (Ollama unreachable; cloud fallback not allowed). "
                    "Using the deterministic keyword classifier.")
     from app.services.classification.keyword_classifier import KeywordClassifier
     return KeywordClassifier()

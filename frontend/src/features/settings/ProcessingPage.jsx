@@ -3,11 +3,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { updateThresholdConfig, updateWatchedFolderConfig } from '../../api';
 import { queryKeys, useReviewThreshold, useWatchedFolder } from '../../api/queries';
 import { Button, Card, Dialog, Field, Input, Notice, Skeleton, useToast } from '../../design-system';
+import BedNumbers from './BedNumbers';
 
 const detail = (err, fallback) => (typeof err?.response?.data?.detail === 'string' ? err.response.data.detail : fallback);
 const SOURCES = { db: 'set here', env: 'from the server configuration' };
 
-/** How documents are processed: the confidence threshold for verification, and the scanner folder. */
+/** How documents are processed (confidence threshold, scanner folder), and the bed numbers occupancy is measured against. */
 export default function ProcessingPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -107,6 +108,8 @@ export default function ProcessingPage() {
           <Button type="submit" variant="primary" className="self-start" loading={savingF} disabled={!path.trim() || path.trim() === folder.data?.path}>Save folder</Button>
         </form>
       </Card>
+
+      <BedNumbers />
 
       <Dialog
         open={confirmLower}

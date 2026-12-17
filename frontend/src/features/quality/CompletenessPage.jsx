@@ -8,7 +8,7 @@ import {
   Badge, Card, ChartFrame, Checkbox, DataTable, EmptyState, Field, MetricTile, Notice, RankedBars, Select, Skeleton, useToast,
 } from '../../design-system';
 import { hasAccess } from '../../utils/rbac';
-import { completenessSummary } from './qualityData';
+import { completenessSummary, documentedFrom } from './qualityData';
 
 const detail = (err, fallback) => (typeof err?.response?.data?.detail === 'string' ? err.response.data.detail : fallback);
 
@@ -60,7 +60,7 @@ export default function CompletenessPage() {
     <div className="mx-auto flex w-full max-w-content flex-col gap-6 px-6 py-8 lg:px-8">
       <header className="flex flex-col gap-1">
         <h1 className="text-title-lg font-semibold">Documentation completeness</h1>
-        <p className="text-body text-fg-secondary">Checklist items not yet documented for patients seen in a department. It lists what to record, never a clinical conclusion.</p>
+        <p className="text-body text-fg-secondary">Checklist items not yet documented for patients seen in a department. An item counts once the record holds it (allergies, medications, verified document values) or a clinician note addresses it, including “none” or “denies”. It lists what to record, never a clinical conclusion.</p>
       </header>
 
       <div className="flex flex-wrap items-end gap-4 rounded-lg border border-border bg-surface p-4">
@@ -139,7 +139,12 @@ export default function CompletenessPage() {
                   header: 'Documented',
                   sortable: true,
                   sortValue: (p) => p.total_documented / (p.total_required || 1),
-                  render: (p) => <span className="tabular-nums">{p.total_documented} of {p.total_required}</span>,
+                  render: (p) => (
+                    <span className="flex flex-col">
+                      <span className="tabular-nums">{p.total_documented} of {p.total_required}</span>
+                      {documentedFrom(p.documented_fields) && <span className="text-caption text-fg-tertiary">{documentedFrom(p.documented_fields)}</span>}
+                    </span>
+                  ),
                 },
                 {
                   key: 'missing',

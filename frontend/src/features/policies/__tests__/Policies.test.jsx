@@ -84,6 +84,12 @@ describe('PoliciesPage', () => {
     await waitFor(() => expect(api.reindexPolicies).toHaveBeenCalled());
   });
 
+  it('asks maintainers to rebuild an index made by an older version', async () => {
+    api.fetchPolicyDocuments.mockResolvedValue([{ ...DOCS[0], sections_indexed: 1, index_outdated: true }]);
+    renderAs('it');
+    expect(await screen.findByText(/1 policy was indexed by an older version as whole documents/)).toBeInTheDocument();
+  });
+
   it('refuses files that cannot be indexed before sending them', async () => {
     renderAs('compliance');
     await screen.findByText('Patient handoff');

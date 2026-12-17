@@ -111,7 +111,7 @@ def process_document_task(self, document_id: str, actor_id: Optional[str] = None
         if (
             ocr_scores
             and settings.HANDWRITING_EXTRACTION_ENABLED
-            and settings.GEMINI_API_KEY
+            and settings.cloud_ai_permitted
         ):
             from app.services.handwriting.routing import should_route_to_handwriting
 

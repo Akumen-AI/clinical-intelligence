@@ -60,7 +60,7 @@ The stack runs PostgreSQL, Redis, the API, a Celery worker, Celery beat and ngin
 
 ## Quick start: local development
 
-Requires Python 3.13 and Node 20 or later. Redis is optional: dev mode runs jobs in-process.
+Requires Python 3.13 and Node 22.12 or later. Redis is optional: dev mode runs jobs in-process.
 
 ```bash
 # Backend

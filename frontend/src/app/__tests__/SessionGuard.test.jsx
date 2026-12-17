@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { AuthProvider, IDLE_TIMEOUT_MS, IDLE_WARNING_MS } from '../../contexts/AuthContext';
+import { AuthProvider } from '../../contexts/AuthContext';
+import { IDLE_TIMEOUT_MS, IDLE_WARNING_MS } from '../../contexts/idle';
 import SessionGuard from '../SessionGuard';
 import apiClient from '../../api/client';
 

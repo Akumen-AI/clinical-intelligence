@@ -33,7 +33,7 @@ const wrap = (ui) => render(
 const METRICS = {
   metrics: [
     { key: 'admissions', label: 'Admissions', value: 3, unit: 'visits', chart: [{ date: '2026-12-01', value: 1 }, { date: '2026-12-01', value: 1 }, { date: '2026-12-10', value: 1 }] },
-    { key: 'occupancy', label: 'Occupancy', value: 12.5, unit: '%', chart: [] },
+    { key: 'occupancy', label: 'Occupancy', value: 12.5, unit: '%', chart: [], capacity: 40, occupied: 5 },
     { key: 'disease_distribution', label: 'Disease Distribution', value: 2, unit: 'diagnoses', chart: [{ name: 'Hypertension', count: 4 }, { name: 'Type 2 diabetes', count: 9 }] },
     { key: 'readmission_rate', label: 'Readmission Rate', value: 0, unit: '%', chart: [] },
     { key: 'average_stay', label: 'Average Stay', value: null, unit: 'days', available: false, note: 'No discharges recorded in this period.' },
@@ -50,6 +50,7 @@ describe('DashboardsPage', () => {
     apiClient.get.mockResolvedValue({ data: { departments: ['Cardiology'], can_view_all: true } });
     wrap(<DashboardsPage />);
     expect(await screen.findByText('12.5')).toBeInTheDocument();
+    expect(screen.getByText('5 in hospital at the end of the period, of 40 staffed beds')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Whole hospital' })).toBeInTheDocument();
     expect(api.fetchDashboard).toHaveBeenCalledWith(expect.objectContaining({ department: '' }));
     expect(screen.getByText('No discharges recorded in this period.')).toBeInTheDocument();

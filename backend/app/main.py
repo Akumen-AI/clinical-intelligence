@@ -265,6 +265,26 @@ async def queue_health():
         logger.error("queue_health_failure", error=str(e))
         return JSONResponse(status_code=503, content={"status": "unhealthy", "queue": "failed"})
 
+@app.get("/api/v1/health/ai", tags=["Health Check"], dependencies=[Depends(check_rbac)])
+def ai_routing():
+    """
+    Where document AI runs, for admins and IT: the configured provider, whether the local
+    model answers, and whether document content may be sent to Gemini. Never returns the key.
+    """
+    from app.services.classification.factory import _is_ollama_available
+    provider = str(settings.AI_PROVIDER).lower()
+    local = provider != "gemini"
+    return {
+        "provider": provider,
+        "local_model": settings.OLLAMA_MODEL if local else None,
+        "local_model_reachable": _is_ollama_available() if local else None,
+        "cloud_key_configured": bool(settings.GEMINI_API_KEY),
+        "cloud_fallback_allowed": bool(settings.ALLOW_CLOUD_AI_FALLBACK),
+        "cloud_permitted": settings.cloud_ai_permitted,
+        "handwriting_extraction": bool(settings.HANDWRITING_EXTRACTION_ENABLED and settings.cloud_ai_permitted),
+    }
+
+
 @app.get("/", tags=["Health Check"])
 async def root():
     return {

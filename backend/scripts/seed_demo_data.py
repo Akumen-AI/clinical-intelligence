@@ -548,6 +548,12 @@ def seed_demo_data():
             write_entry(db, doc_uuid, "patient_created", "Seeded demo patients.")
             inserted_count["audit_entries"] += 3
 
+        # Staffed beds, so the demo occupancy has something to measure against (set only if unset).
+        from app.models.bed_capacity import BedCapacity, HOSPITAL_SCOPE
+        if not db.query(BedCapacity).first():
+            for scope, beds in {HOSPITAL_SCOPE: 200, "Cardiology": 50, "Neurology": 40, "Emergency": 60, "Orthopedics": 50}.items():
+                db.add(BedCapacity(scope=scope, beds=beds))
+
         db.commit()
         print(f"\nSeed Complete!")
         print(f"Patients: {inserted_count['patients']} inserted, {skipped_count} skipped")
@@ -558,7 +564,7 @@ def seed_demo_data():
         print(f"Allergies: {inserted_count['allergies']}")
         print(f"Audit Entries: {inserted_count['audit_entries']}")
         
-        print("\nNote: MRN-2006 and MRN-2007 form a near-duplicate pair for patient_matching_service.match_patient testing. (Currently not surfaced in UI/API).")
+        print("\nNote: MRN-2006 and MRN-2007 form a near-duplicate pair: run Record quality → Duplicates → Scan to review it.")
         
     except Exception as e:
         print(f"Error seeding demo data: {e}")

@@ -57,11 +57,29 @@ def dashboard_test_data(db_session):
     db_session.commit()
 
 def test_occupancy_metric(db_session, dashboard_test_data):
+    from app.models.bed_capacity import BedCapacity, HOSPITAL_SCOPE
+    db_session.query(BedCapacity).delete()
+    db_session.commit()
+    # No bed numbers: occupancy is not guessed.
+    metric = get_occupancy_metric(db_session, "Cardiology", None, None)
+    assert metric["available"] is False and metric["value"] is None
+    assert "Bed numbers are not set" in metric["note"]
+
+    db_session.add_all([BedCapacity(scope="Cardiology", beds=50), BedCapacity(scope="Neurology", beds=30)])
+    db_session.commit()
     # Only P2 is actively admitted
     metric = get_occupancy_metric(db_session, "Cardiology", None, None)
-    # Capacity is 50 for department
     assert metric["value"] == 2.0  # (1 active / 50) * 100
+    assert metric["capacity"] == 50 and metric["occupied"] == 1
     assert metric["chart"][0]["value"] == 1  # 1 occupied
+    # The hospital falls back to the sum of its departments, then its own number when set.
+    assert get_occupancy_metric(db_session, None, None, None)["capacity"] == 80
+    db_session.add(BedCapacity(scope=HOSPITAL_SCOPE, beds=1))
+    db_session.commit()
+    over = get_occupancy_metric(db_session, None, None, None)
+    assert over["capacity"] == 1 and over["value"] >= 100.0  # over capacity is shown, not capped
+    db_session.query(BedCapacity).delete()
+    db_session.commit()
 
 def test_readmission_rate_metric(db_session, dashboard_test_data):
     now_str = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()

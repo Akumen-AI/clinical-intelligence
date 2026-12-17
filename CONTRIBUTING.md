@@ -2,7 +2,7 @@
 
 ## Setup
 
-See the README quick start. You need Python 3.13 and Node 20 or later. Docker is optional; it is required only for the full stack and for testing against PostgreSQL.
+See the README quick start. You need Python 3.13 and Node 22.12 or later (CI and Docker use Node 24). Docker is optional; it is required only for the full stack and for testing against PostgreSQL.
 
 ## Before you push
 

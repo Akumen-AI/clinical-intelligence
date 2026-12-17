@@ -64,7 +64,7 @@
 | Status | What happens |
 |---|---|
 | `PREPROCESSING` → `preprocessed` | Deskew, denoise and contrast; PDFs are rendered to PNG. This status also triggers layout detection. |
-| `classifying` | OCR (PyMuPDF text, or PaddleOCR). Low OCR confidence plus `GEMINI_API_KEY` routes to handwriting extraction. |
+| `classifying` | OCR (PyMuPDF text, or PaddleOCR). Low OCR confidence routes to Gemini handwriting extraction only when cloud AI is permitted (`AI_PROVIDER=gemini` or `ALLOW_CLOUD_AI_FALLBACK=true`). |
 | `classified` | Classification into Prescription, Lab Report, Discharge Summary, Referral, Admission Form or Unknown. Uses the LLM, or the keyword classifier when no LLM is reachable. |
 | `extracting` | Field extraction plus confidence scoring, then `route_document_fields`. |
 | `extracted` / `unlinked` | Fields at or above `CONFIDENCE_THRESHOLD` go to `canonical_patient_records`; the rest go to `pending_review`. A document without a patient becomes `unlinked`, with a `patient_assignment` review item. |

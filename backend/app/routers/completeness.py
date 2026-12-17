@@ -122,6 +122,7 @@ def completeness_overview(
         rows.append(PatientGaps(
             patient_id=str(pid), name=getattr(patient, "name", None), mrn=getattr(patient, "mrn", None),
             total_required=result.total_required, total_documented=result.total_documented, missing_fields=missing,
+            documented_fields=result.documented_fields,
         ))
     rows.sort(key=lambda r: (-len(r.missing_fields), (r.name or "").lower()))
     order = COMPLAINT_CHECKLISTS[complaint_type]

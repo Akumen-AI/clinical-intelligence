@@ -456,4 +456,8 @@ export const fetchCorrectionSummary = async (params = {}) =>
 export const exportCorrectionsForRetraining = async (limit = 1000) =>
   (await apiClient.post('/correction-logs/export/retraining', null, { params: { limit } })).data;
 
+/** Staffed beds for occupancy: { hospital, departments: { name: beds } }. Saving is admin-only and audited. */
+export const fetchBedNumbers = async () => (await apiClient.get('/dashboards/beds')).data;
+export const saveBedNumbers = async (numbers) => (await apiClient.put('/dashboards/beds', numbers)).data;
+
 export default apiClient;

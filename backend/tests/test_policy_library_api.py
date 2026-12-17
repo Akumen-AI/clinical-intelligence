@@ -35,7 +35,7 @@ def test_policy_text_stays_with_readers(db_session, policy_runtime):  # noqa: F8
 
 
 def test_policy_title_skips_letterheads_contents_and_markdown(tmp_path):
-    from app.routers.policy_chatbot import _policy_title
+    from app.services.policy_ingestion_service import policy_title as _policy_title
 
     def title(name, text):
         path = tmp_path / name

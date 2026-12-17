@@ -161,3 +161,11 @@ export const usePendingDuplicates = ({ enabled = true } = {}) => useQuery({
   queryFn: () => fetchDuplicates('pending'),
   enabled,
 });
+
+/** Where document AI runs: local model, and whether content may go to Gemini (admin, IT). */
+export const useAiRouting = ({ enabled = true } = {}) => useQuery({
+  queryKey: ['health', 'ai'],
+  queryFn: async () => (await apiClient.get('/health/ai')).data,
+  enabled,
+  refetchInterval: 60_000,
+});

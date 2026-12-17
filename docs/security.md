@@ -78,6 +78,7 @@ The frontend mirrors the route-level matrix in `frontend/src/utils/rbac.js` only
 * Uploads are validated by extension, MIME type, magic bytes, size (`MAX_UPLOAD_MB`) and readability. File names are replaced by UUIDs, and `LocalStorageProvider` rejects path traversal.
 * Deletion is a retention-safe soft delete. See [operations.md](operations.md#retention-and-deletion).
 * The audit log is append-only. No code path updates or deletes entries.
+* **Where AI runs:** with `AI_PROVIDER=ollama` (the default) no document content leaves the site. A `GEMINI_API_KEY` on its own changes nothing: Gemini receives text or page images only when `AI_PROVIDER=gemini` or `ALLOW_CLOUD_AI_FALLBACK=true`. The rule lives in one place (`settings.cloud_ai_permitted`), and admins and IT can see the current routing under Settings → System health (`GET /api/v1/health/ai`).
 
 ## AI safety gates
 

@@ -222,3 +222,25 @@ def test_upload_log_filters_by_result_and_file_name(client_as):
     both = compliance.get("/api/v1/documents/upload-logs", params={"filename": tag}).json()
     assert len(both) == 2
     assert client_as("nurse").get("/api/v1/documents/upload-logs").status_code == 403
+
+
+# --- Bed numbers ----------------------------------------------------------------------------
+
+def test_admins_set_bed_numbers_and_everyone_else_can_only_read(client_as):
+    from app.models.bed_capacity import BedCapacity
+    admin = client_as("hospital_admin")
+    resp = admin.put("/api/v1/dashboards/beds", json={"hospital": 220, "departments": {"Cardiology": 40, "Neurology": None}})
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"hospital": 220, "departments": {"Cardiology": 40}}
+    head = client_as("department_head", department_access=["Cardiology"], email=f"head-{_tag()}@test.clinic.org")
+    assert head.get("/api/v1/dashboards/beds").json()["departments"] == {"Cardiology": 40}
+    assert head.put("/api/v1/dashboards/beds", json={"hospital": 1}).status_code == 403
+    assert client_as("nurse").get("/api/v1/dashboards/beds").status_code == 403
+    assert admin.put("/api/v1/dashboards/beds", json={"hospital": 0}).status_code == 422
+    assert admin.put("/api/v1/dashboards/beds", json={"departments": {"Cardiology": 2.5}}).status_code == 422
+    db = TestingSessionLocal()
+    entry = db.query(AuditLogEntry).filter(AuditLogEntry.action_type == "bed_numbers_updated").order_by(AuditLogEntry.timestamp.desc()).first()
+    assert entry.context["after"]["hospital"] == 220
+    db.query(BedCapacity).delete()
+    db.commit()
+    db.close()

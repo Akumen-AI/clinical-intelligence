@@ -5,6 +5,7 @@ from app.models.document import Document
 from app.models.patient_duplicate_flag import PatientDuplicateFlag
 from app.models.department import Department
 from app.models.department_completeness_setting import DepartmentCompletenessSetting
+from app.models.bed_capacity import BedCapacity
 from app.models.extraction_run import ExtractionRun
 from app.models.extracted_field import ExtractedField
 from app.models.canonical_patient_record import CanonicalPatientRecord
